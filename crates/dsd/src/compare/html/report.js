@@ -609,7 +609,12 @@
     spot.classList.add('spot');
     paint('spot', [hits[hit].range]);
     still = true;
-    var pane = spot.closest('.pane'), r = spot.getBoundingClientRect(), p = pane.getBoundingClientRect();
+    // Centre the match itself: in a long paragraph or tall cell it can sit
+    // far below the element's top. One live range per step costs nothing.
+    var at = hits[hit].range, occ = document.createRange();
+    occ.setStart(at.startContainer, at.startOffset);
+    occ.setEnd(at.endContainer, at.endOffset);
+    var pane = spot.closest('.pane'), r = occ.getBoundingClientRect(), p = pane.getBoundingClientRect();
     pane.scrollTop += r.top - p.top - pane.clientHeight / 2;
     if (r.left < p.left || r.right > p.left + pane.clientWidth) pane.scrollLeft += r.left - p.left - pane.clientWidth / 3;
     report();
