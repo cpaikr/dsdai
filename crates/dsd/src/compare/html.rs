@@ -821,8 +821,8 @@ fn nav(out: &mut String, sections: &[Section]) {
 
 /// The keys `report.js` answers to, and what each cue on a change means.
 const KEYS: &str = "<div class=\"keys\"><dl>\
-<dt><kbd>N</kbd> <kbd>P</kbd></dt><dd>다음, 이전 변경</dd>\
-<dt><kbd>Shift</kbd> + <kbd>N</kbd> <kbd>P</kbd></dt><dd>다음, 이전 항목</dd>\
+<dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 변경</dd>\
+<dt><kbd>Shift</kbd> + <kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 항목</dd>\
 <dt><kbd>F</kbd></dt><dd>표기 차이 표시</dd>\
 <dt><kbd>Esc</kbd></dt><dd>설명 닫기</dd></dl>\
 <dl class=\"cues\"><dt><span class=\"cue v\">12</span></dt><dd>숫자</dd>\

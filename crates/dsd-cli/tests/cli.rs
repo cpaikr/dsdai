@@ -1040,6 +1040,11 @@ fn compare_aligns_by_content() {
     assert_eq!((count(before, "<tr class=\"gap\""), count(after, "<tr class=\"gap\"")), (1, 0));
     assert!(page.contains("<col style=\"width:"), "tables keep DART's column widths");
     assert!(!page.contains("http://") && !page.contains("https://"), "the report loads nothing external");
+    assert!(
+        page.contains("<kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 변경</dd>"),
+        "J and K are the only stepping keys"
+    );
+    assert!(!page.contains("<kbd>N</kbd>") && !page.contains("k === 'n'"));
     dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).fails("output_exists");
 
     // Same document: nothing differs.
