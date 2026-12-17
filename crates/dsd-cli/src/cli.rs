@@ -108,14 +108,19 @@ different forms, or with tables inserted, removed, or reordered, still line up.
 Within a table pair, rows are matched by their label (footnote markers like (*1)
 and 주식회사/(주)/㈜ spellings are ignored) and columns by their headers when the
 column counts differ. Numbers compare as numbers: kind \"value\" carries
-delta = OTHER - BASE; \"format\" is the same number written differently.
+delta = OTHER - BASE (absent when only one side is a percentage) and
+rate = delta / |BASE| (absent for a zero BASE and between two years); \"format\"
+is the same number written differently. Items sit under the BASE section they fall
+in; a section only OTHER has keeps its own heading.
 
 JSON and text list only items that differ unless --all; html renders each
 document in its own pane at DART's sizes, aligned item by item and scrolling
-together, with changed cells and, within text, the changed characters
-highlighted, a change map, a section index, next/previous navigation (n/p), a
-changes-only filter, and a panel listing the selected item's changes (i). The report is one self-contained file
-with no external resources; it needs -o.";
+together, rows included, with every change marked in place by status (changed,
+added, removed, moved). The keys n and p step through the changes one by one, with
+Shift from section to section, and a tooltip gives both values, the difference,
+the rate, and the T/R/C place. It has a section index, a change map, a
+changes-only view, and a toggle for \"format\" changes (f). The report is one
+self-contained file with no external resources; it needs -o.";
 
 const FOOT_AFTER: &str = "Every check is target = Σ sign × term over T/R/C cells. Proposers find
 cells that should be totals and keep the structure that holds in the most

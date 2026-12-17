@@ -18,6 +18,9 @@ use crate::doc::{BLOCK_TEXT_TAGS, Doc, Table, is_scaffold};
 use crate::text::{collapse, compact, header_info, node_text, node_text_outside_tables as own_text, prefix};
 use crate::xml::NodeId;
 
+mod html;
+pub use html::render_html;
+
 // ---------------------------------------------------------------------------
 // units
 
@@ -298,14 +301,16 @@ struct Num {
     mantissa: i128,
     scale: u32,
     percent: bool,
+    /// Written as a dash: nil, in whatever unit the other side has.
+    nil: bool,
 }
 
 /// A figure as preparers write it: `1,234`, `(1,234)`, `-1,234`, `△1,234`,
 /// `12.5%`, or `-` for nil.
 fn parse_number(text: &str) -> Option<Num> {
     let s = compact(text);
-    if s == "-" || s == "－" {
-        return Some(Num { mantissa: 0, scale: 0, percent: false });
+    if s == "-" || s == "－" || s == "−" {
+        return Some(Num { mantissa: 0, scale: 0, percent: false, nil: true });
     }
     let (s, percent) = match s.strip_suffix('%') {
         Some(rest) => (rest.to_owned(), true),
@@ -313,7 +318,7 @@ fn parse_number(text: &str) -> Option<Num> {
     };
     let (body, neg) = if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         (inner.to_owned(), true)
-    } else if let Some(rest) = s.strip_prefix(['-', '△', '▲', '－']) {
+    } else if let Some(rest) = s.strip_prefix(['-', '△', '▲', '－', '−']) {
         (rest.to_owned(), true)
     } else {
         (s, false)
@@ -332,7 +337,12 @@ fn parse_number(text: &str) -> Option<Num> {
     }
     let digits = format!("{int}{frac}");
     let mantissa: i128 = if digits.is_empty() { 0 } else { digits.parse().ok()? };
-    Some(Num { mantissa: if neg { -mantissa } else { mantissa }, scale: u32::try_from(frac.len()).ok()?, percent })
+    Some(Num {
+        mantissa: if neg { -mantissa } else { mantissa },
+        scale: u32::try_from(frac.len()).ok()?,
+        percent,
+        nil: false,
+    })
 }
 
 fn rescale(n: Num, scale: u32) -> i128 {
@@ -350,9 +360,14 @@ fn group_thousands(digits: &str) -> String {
     out
 }
 
-/// `other - base` with a sign and thousands separators, or `None` when either is not a number.
+/// `other - base` with a sign and thousands separators, or `None` when either is
+/// not a number or when they differ in unit (`12%` and `12`, or `5` and `0%`).
+/// Nil written as a dash has any unit.
 fn delta(base: &str, other: &str) -> Option<String> {
     let (a, b) = (parse_number(base)?, parse_number(other)?);
+    if a.percent != b.percent && !a.nil && !b.nil {
+        return None;
+    }
     let scale = a.scale.max(b.scale);
     let d = rescale(b, scale) - rescale(a, scale);
     let abs = d.unsigned_abs().to_string();
@@ -368,10 +383,47 @@ fn delta(base: &str, other: &str) -> Option<String> {
         s.push('.');
         s.push_str(frac);
     }
-    if a.percent && b.percent {
+    if a.percent || b.percent {
         s.push_str("%p");
     }
     Some(s)
+}
+
+/// A bare year (`2024`): a figure by its form, but a label by its meaning.
+fn is_year(text: &str) -> bool {
+    let s = compact(text);
+    s.len() == 4 && s.parse::<u32>().is_ok_and(|y| (1900..=2100).contains(&y))
+}
+
+/// `other - base` over the magnitude of `base`, as a signed percentage with one
+/// decimal, or two significant digits below 0.1% so a small change never reads
+/// as none. `None` when there is no [`delta`], when `base` is zero, or when both
+/// are years.
+fn rate(base: &str, other: &str) -> Option<String> {
+    delta(base, other)?;
+    if is_year(base) && is_year(other) {
+        return None;
+    }
+    let (a, b) = (parse_number(base)?, parse_number(other)?);
+    let scale = a.scale.max(b.scale);
+    let (x, y) = (rescale(a, scale), rescale(b, scale));
+    if x == 0 || x == y {
+        return None;
+    }
+    let pct = (y - x) as f64 / x.unsigned_abs() as f64 * 100.0;
+    let size = pct.abs();
+    let mut places = 1;
+    if size < 0.1 {
+        let mut scaled = size * 100.0;
+        places = 2;
+        while scaled < 10.0 && places < 20 {
+            scaled *= 10.0;
+            places += 1;
+        }
+    }
+    let digits = format!("{size:.places$}");
+    let (int, frac) = digits.split_once('.').unwrap_or((&digits, "0"));
+    Some(format!("{}{}.{frac}%", if pct < 0.0 { '-' } else { '+' }, group_thousands(int)))
 }
 
 // ---------------------------------------------------------------------------
@@ -431,6 +483,10 @@ pub struct CellChange {
     pub other_text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
+    /// `delta` over the magnitude of the base value; absent for a base of zero
+    /// and between two bare years.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -627,7 +683,7 @@ fn cell_change(base: &str, other: &str) -> Option<(CellKind, Option<String>)> {
     match (parse_number(base), parse_number(other)) {
         (Some(a), Some(b)) => {
             let s = a.scale.max(b.scale);
-            if rescale(a, s) == rescale(b, s) && a.percent == b.percent {
+            if rescale(a, s) == rescale(b, s) && (a.percent == b.percent || a.mantissa == 0) {
                 Some((CellKind::Format, None))
             } else {
                 Some((CellKind::Value, delta(base, other)))
@@ -734,6 +790,7 @@ fn compare_tables(bdoc: &Doc, bt: &Table, odoc: &Doc, ot: &Table, item: &mut Ite
                             column: col_header(&bg, bc - 1),
                             base_text: at.to_owned(),
                             other_text: bt_.to_owned(),
+                            rate: d.as_ref().and_then(|_| rate(at, bt_)),
                             delta: d,
                         });
                         changed.push(((i + 1, bc), (j + 1, oc)));
@@ -1051,8 +1108,23 @@ pub fn compare(base_file: &str, base: &Doc, other_file: &str, other: &Doc) -> Co
     let mut summary = Summary::default();
     // Sections follow the base document; an item only the other side has is
     // listed under the base section it falls in, so headings never alternate.
+    // A section none of whose items pair (a note the other side adds) is its own.
+    // Sections are told apart by occurrence, a run of units under one heading,
+    // since numbering restarts and the same heading can open two regions.
+    let occurrence: Vec<usize> = ub
+        .iter()
+        .scan((0, None::<&str>), |(n, last), u| {
+            if last.is_some_and(|l| l != u.section) {
+                *n += 1;
+            }
+            *last = Some(u.section.as_str());
+            Some(*n)
+        })
+        .collect();
+    let paired: HashSet<usize> =
+        pairs.iter().filter(|p| p.0.is_some()).filter_map(|p| Some(occurrence[p.1?])).collect();
     let mut base_section: Option<String> = None;
-    for (i, j) in pairs {
+    for &(i, j) in &pairs {
         let (a, b) = (i.map(|i| &ua[i]), j.map(|j| &ub[j]));
         let u = a.or(b).expect("a pair has a side");
         let section = match (a, &base_section) {
@@ -1060,8 +1132,8 @@ pub fn compare(base_file: &str, base: &Doc, other_file: &str, other: &Doc) -> Co
                 base_section = Some(a.section.clone());
                 a.section.clone()
             }
-            (None, Some(s)) => s.clone(),
-            (None, None) => b.expect("side").section.clone(),
+            (None, Some(s)) if paired.contains(&occurrence[j.expect("side")]) => s.clone(),
+            (None, _) => b.expect("side").section.clone(),
         };
         let mut item = Item {
             kind: if u.table.is_some() { "table" } else { "text" },
@@ -1205,7 +1277,10 @@ pub fn render_text(c: &Comparison, items: &[&Item]) -> String {
             let _ = writeln!(out, "    {line}");
         }
         for cell in &item.cells {
-            let d = cell.delta.as_ref().map(|d| format!("  Δ {d}")).unwrap_or_default();
+            let mut d = cell.delta.as_ref().map(|d| format!("  Δ {d}")).unwrap_or_default();
+            if let Some(r) = &cell.rate {
+                let _ = write!(d, " ({r})");
+            }
             let kind = match cell.kind {
                 CellKind::Value => "",
                 CellKind::Format => " [format]",
@@ -1228,727 +1303,6 @@ pub fn render_text(c: &Comparison, items: &[&Item]) -> String {
             }
         }
     }
-    out
-}
-
-// ---------------------------------------------------------------------------
-// HTML report
-//
-// Two panes, one per document, rendered at DART's own sizes (column widths,
-// row heights, USERMARK fonts) and aligned item by item: each item is one
-// block in each pane, and the page script gives both blocks the taller one's
-// height, so the panes scroll together line for line.
-
-fn esc(text: &str) -> String {
-    let mut s = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => s.push_str("&amp;"),
-            '<' => s.push_str("&lt;"),
-            '>' => s.push_str("&gt;"),
-            '"' => s.push_str("&quot;"),
-            '\'' => s.push_str("&#39;"),
-            _ => s.push(ch),
-        }
-    }
-    s
-}
-
-fn esc_lines(text: &str) -> String {
-    esc(text).replace('\n', "<br>")
-}
-
-const BATANG: &str = "Batang,'바탕',AppleMyungjo,serif";
-const GULIM: &str = "Gulim,'굴림',AppleGothic,sans-serif";
-
-fn hex6(s: &str) -> Option<&str> {
-    (s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
-}
-
-/// CSS for a `USERMARK` (see the format reference): `F-n` size in points,
-/// `F-BTn`/`F-GLn` family and size, `B`/`!B` weight, `0X…` text and `BC0X…`
-/// background color, `A-L`/`A-C`/`A-R` alignment. Unknown tokens are ignored and
-/// every value is validated, so the result is safe inside a style attribute.
-fn usermark_css(mark: &str) -> String {
-    let mut s = String::new();
-    for t in mark.split_whitespace() {
-        if let Some(rest) = t.strip_prefix("BC0X") {
-            if let Some(hex) = hex6(rest) {
-                let _ = write!(s, "background-color:#{hex};");
-            }
-        } else if let Some(rest) = t.strip_prefix("0X") {
-            if let Some(hex) = hex6(rest) {
-                let _ = write!(s, "color:#{hex};");
-            }
-        } else if let Some(rest) = t.strip_prefix("F-") {
-            let (family, size) = if let Some(n) = rest.strip_prefix("BT") {
-                (Some(BATANG), n)
-            } else if let Some(n) = rest.strip_prefix("GL") {
-                (Some(GULIM), n)
-            } else {
-                (None, rest)
-            };
-            if let Some(f) = family {
-                let _ = write!(s, "font-family:{f};");
-            }
-            if let Ok(n) = size.parse::<u32>()
-                && (6..=48).contains(&n)
-            {
-                let _ = write!(s, "font-size:{n}pt;");
-            }
-        } else {
-            s.push_str(match t {
-                "B" => "font-weight:700;",
-                "!B" => "font-weight:400;",
-                "A-L" => "text-align:left;",
-                "A-C" => "text-align:center;",
-                "A-R" => "text-align:right;",
-                _ => "",
-            });
-        }
-    }
-    s
-}
-
-/// The node's own `USERMARK`, or else that of the `SPAN` or `P` holding most
-/// of its text, outside nested tables. Rendering uses one style per block or
-/// cell, so a minor inline run does not restyle the whole block.
-fn effective_mark(doc: &Doc, node: NodeId) -> Option<&str> {
-    fn walk<'d>(doc: &'d Doc, node: NodeId, best: &mut Option<(&'d str, usize)>) {
-        for &child in doc.tree.children(node) {
-            let tag = doc.tree.tag(child);
-            if tag == "TABLE" || is_scaffold(tag) {
-                continue;
-            }
-            match doc.attr(child, "USERMARK").filter(|m| !m.trim().is_empty()) {
-                Some(m) if tag == "SPAN" || tag == "P" => {
-                    let len = own_text(&doc.tree, child).chars().count();
-                    if best.is_none_or(|b| len > b.1) {
-                        *best = Some((m, len));
-                    }
-                }
-                _ => walk(doc, child, best),
-            }
-        }
-    }
-    if let Some(m) = doc.attr(node, "USERMARK").filter(|m| !m.trim().is_empty()) {
-        return Some(m);
-    }
-    let mut best = None;
-    walk(doc, node, &mut best);
-    let total = own_text(&doc.tree, node).chars().count();
-    best.filter(|&(_, len)| len * 2 > total).map(|(m, _)| m)
-}
-
-/// Block or cell style: its effective `USERMARK`, then explicit `ALIGN`/`VALIGN`.
-fn node_css(doc: &Doc, node: NodeId) -> String {
-    let mut style = effective_mark(doc, node).map(usermark_css).unwrap_or_default();
-    if let Some(a) = doc.attr(node, "ALIGN") {
-        let a = a.to_ascii_lowercase();
-        if ["left", "right", "center", "justify"].contains(&a.as_str()) {
-            let _ = write!(style, "text-align:{a};");
-        }
-    }
-    if let Some(v) = doc.attr(node, "VALIGN") {
-        let v = v.to_ascii_lowercase();
-        if ["top", "middle", "bottom"].contains(&v.as_str()) {
-            let _ = write!(style, "vertical-align:{v};");
-        }
-    }
-    style
-}
-
-/// A positive pixel size attribute, bounded so a corrupt value cannot blow up the layout.
-fn px(doc: &Doc, node: NodeId, name: &str) -> Option<i64> {
-    doc.attr(node, name).and_then(crate::doc::attr_int).filter(|v| (1..=10_000).contains(v))
-}
-
-/// Per-cell marks for one side of a table pair, keyed by 1-based (row, col).
-struct CellMarks {
-    base_side: bool,
-    class: HashMap<(usize, usize), &'static str>,
-    pair: HashMap<(usize, usize), String>,
-    title: HashMap<(usize, usize), String>,
-    /// The paired cell's text, for text changes whose characters get marked inside the cell.
-    counterpart: HashMap<(usize, usize), String>,
-    row_class: HashMap<usize, &'static str>,
-}
-
-fn marks(item: &Item, index: usize, base_side: bool) -> CellMarks {
-    let mut m = CellMarks {
-        base_side,
-        class: HashMap::new(),
-        pair: HashMap::new(),
-        title: HashMap::new(),
-        counterpart: HashMap::new(),
-        row_class: HashMap::new(),
-    };
-    let Some(al) = &item.alignment else { return m };
-    for (k, &(b, o)) in al.changed.iter().enumerate() {
-        let key = if base_side { b } else { o };
-        m.class.insert(key, if base_side { "chg-b" } else { "chg-o" });
-        m.pair.insert(key, format!("c{index}-{k}"));
-        if let Some(c) = item.cells.get(k) {
-            let mut t = format!("{} → {}", collapse(&c.base_text), collapse(&c.other_text));
-            if let Some(d) = &c.delta {
-                let _ = write!(t, "  (Δ {d})");
-            }
-            m.title.insert(key, t);
-            // Numbers keep the whole-cell mark and Δ: marking digits of two different
-            // amounts would scatter highlights that mean nothing. A non-numeric format
-            // change (only a note reference or company-name form differs) is marked.
-            let numeric = parse_number(&c.base_text).is_some() || parse_number(&c.other_text).is_some();
-            if c.kind == CellKind::Text || (c.kind == CellKind::Format && !numeric) {
-                m.counterpart.insert(key, if base_side { c.other_text.clone() } else { c.base_text.clone() });
-            }
-        }
-    }
-    for &(i, j) in &al.rows {
-        match (i, j) {
-            (Some(i), None) if base_side => {
-                m.row_class.insert(i + 1, "row-only-b");
-            }
-            (None, Some(j)) if !base_side => {
-                m.row_class.insert(j + 1, "row-only-o");
-            }
-            (Some(i), Some(j)) if al.moved.contains(&(i, j)) => {
-                m.row_class.insert(if base_side { i + 1 } else { j + 1 }, "row-moved");
-            }
-            _ => {}
-        }
-    }
-    m
-}
-
-/// A table at DART's pixel sizes: declared column widths and row heights.
-/// The pane scrolls sideways for a table wider than it.
-fn render_table(doc: &Doc, table: &Table, marks: &CellMarks) -> String {
-    let tree = &doc.tree;
-    let mut out = String::new();
-    let border = doc.attr(table.node, "BORDER").is_none_or(|b| b.trim() != "0");
-    // Without COLGROUP widths the browser sizes the columns.
-    let sized = !table.cols.is_empty() && table.cols.iter().all(|&w| (1..=10_000).contains(&w));
-    let _ = write!(out, "<table class=\"dsd{}\"", if border { "" } else { " nb" });
-    if sized {
-        let _ = write!(out, " style=\"width:{}px\"><colgroup>", table.cols.iter().sum::<i64>());
-        for &w in &table.cols {
-            let _ = write!(out, "<col style=\"width:{w}px\">");
-        }
-        out.push_str("</colgroup>");
-    } else {
-        out.push('>');
-    }
-    let mut by_row: Vec<Vec<&crate::doc::Cell>> = vec![Vec::new(); table.rows.len() + 1];
-    for cell in &table.cells {
-        if let Some(row) = by_row.get_mut(cell.row) {
-            row.push(cell);
-        }
-    }
-    for (r, row_cells) in by_row.iter().enumerate().skip(1) {
-        let _ = write!(out, "<tr class=\"{}\"", marks.row_class.get(&r).copied().unwrap_or(""));
-        if let Some(h) = table.rows.get(r - 1).and_then(|&n| px(doc, n, "HEIGHT")) {
-            let _ = write!(out, " style=\"height:{h}px\"");
-        }
-        out.push('>');
-        for &cell in row_cells {
-            let node = cell.node;
-            let tag = if tree.tag(node) == "TH" { "th" } else { "td" };
-            let key = (cell.row, cell.col);
-            let mut attrs = String::new();
-            if cell.colspan > 1 {
-                let _ = write!(attrs, " colspan=\"{}\"", cell.colspan);
-            }
-            if cell.rowspan > 1 {
-                let _ = write!(attrs, " rowspan=\"{}\"", cell.rowspan);
-            }
-            if let Some(c) = marks.class.get(&key) {
-                let _ = write!(attrs, " class=\"{c}\"");
-            }
-            if let Some(p) = marks.pair.get(&key) {
-                let _ = write!(attrs, " data-k=\"{p}\"");
-            }
-            if let Some(t) = marks.title.get(&key) {
-                let _ = write!(attrs, " title=\"{}\"", esc(t));
-            }
-            let mut style = node_css(doc, node);
-            let text = own_text(tree, node);
-            if parse_number(&text).is_some() {
-                style.push_str("white-space:nowrap;");
-            }
-            if !style.is_empty() {
-                let _ = write!(attrs, " style=\"{style}\"");
-            }
-            let body = match marks.counterpart.get(&key) {
-                Some(other) => render_words(&text, Some(other), marks.base_side),
-                None => esc_lines(&text),
-            };
-            let _ = write!(out, "<{tag}{attrs}>{body}</{tag}>");
-        }
-        out.push_str("</tr>");
-    }
-    out.push_str("</table>");
-    out
-}
-
-/// Replaced words that keep at least this share of the shorter side's characters are
-/// marked character by character ("재고" → "재고(주9)"); below it they are rewrites,
-/// and scattered character marks would only add noise.
-const CHAR_MARK_SHARE: f64 = 0.5;
-
-/// Character pairs (base × other length) a replaced run may cost to align; longer
-/// runs keep whole-word marks, since alignment is quadratic in the worst case.
-const CHAR_MARK_BUDGET: usize = 250_000;
-
-/// Characters of `words` (each word then its following space) to mark against `other`.
-fn char_flags(words: &[(String, String)], other: &[(String, String)]) -> Vec<bool> {
-    let flat = |ws: &[(String, String)]| ws.iter().flat_map(|(w, s)| w.chars().chain(s.chars())).collect::<Vec<_>>();
-    let (a, b) = (flat(words), flat(other));
-    if a.len().saturating_mul(b.len()) > CHAR_MARK_BUDGET {
-        return vec![true; a.len()];
-    }
-    let ops = Matcher::new(&a, &b).opcodes();
-    let kept: usize = ops.iter().filter(|o| o.0 == Tag::Equal).map(|o| o.2 - o.1).sum();
-    if (kept as f64) < CHAR_MARK_SHARE * a.len().min(b.len()).max(1) as f64 {
-        return vec![true; a.len()];
-    }
-    let mut flags = vec![false; a.len()];
-    for (tag, i1, i2, _, _) in ops {
-        if tag != Tag::Equal {
-            flags[i1..i2].fill(true);
-        }
-    }
-    flags
-}
-
-/// A text block with changed text marked: `<del>` on the base side, `<ins>` on the other.
-/// Words pair first; a replaced run of words is then narrowed to the characters that
-/// differ, since Korean attaches particles and note references without a space.
-fn render_words(text: &str, counterpart: Option<&str>, base_side: bool) -> String {
-    let Some(other) = counterpart else { return esc_lines(text) };
-    let (a, b) = (words(text), words(other));
-    let (ka, kb): (Vec<&str>, Vec<&str>) =
-        (a.iter().map(|w| w.0.as_str()).collect(), b.iter().map(|w| w.0.as_str()).collect());
-    // One flag per character of each word of `a`, whitespace excluded.
-    let mut flags: Vec<Vec<bool>> = a.iter().map(|(w, _)| vec![false; w.chars().count()]).collect();
-    for (tag, i1, i2, j1, j2) in Matcher::new(&ka, &kb).opcodes() {
-        match tag {
-            Tag::Equal => {}
-            Tag::Replace => {
-                let mut run = char_flags(&a[i1..i2], &b[j1..j2]).into_iter();
-                for (k, (_, space)) in a[i1..i2].iter().enumerate() {
-                    for f in &mut flags[i1 + k] {
-                        *f = run.next().unwrap_or(true);
-                    }
-                    run.by_ref().take(space.chars().count()).for_each(drop);
-                }
-            }
-            _ => flags[i1..i2].iter_mut().for_each(|f| f.fill(true)),
-        }
-    }
-    let mark = if base_side { "del" } else { "ins" };
-    let mut out = String::new();
-    for ((word, space), wf) in a.iter().zip(flags) {
-        let mut open = false;
-        for (ch, f) in word.chars().zip(wf) {
-            if f != open {
-                let _ = write!(out, "<{}{mark}>", if f { "" } else { "/" });
-                open = f;
-            }
-            out.push_str(&esc(ch.encode_utf8(&mut [0; 4])));
-        }
-        if open {
-            let _ = write!(out, "</{mark}>");
-        }
-        out.push_str(&esc_lines(space));
-    }
-    out
-}
-
-fn render_block(doc: &Doc, node: NodeId, item: &Item, base_side: bool) -> String {
-    let class = match doc.tree.tag(node) {
-        "TITLE" => "ttl",
-        "COVER-TITLE" => "cttl",
-        "WARNING" => "warn",
-        _ => "p",
-    };
-    let text = own_text(&doc.tree, node);
-    let counterpart = item.text.as_ref().map(|t| if base_side { t.other.as_str() } else { t.base.as_str() });
-    format!(
-        "<div class=\"{class}\" style=\"{}\">{}</div>",
-        node_css(doc, node),
-        render_words(&text, counterpart, base_side)
-    )
-}
-
-fn render_side(doc: &Doc, node: Option<NodeId>, item: &Item, index: usize, base_side: bool) -> String {
-    let Some(node) = node else { return String::new() };
-    if let Some(t) = doc.table_for_node(node) {
-        let label = if item.moved { format!("T{} · moved", t.index) } else { format!("T{}", t.index) };
-        format!("<div class=\"loc\">{label}</div>{}", render_table(doc, t, &marks(item, index, base_side)))
-    } else {
-        render_block(doc, node, item, base_side)
-    }
-}
-
-/// The item's change list for the details panel, or `None` when it has nothing to list.
-fn change_list(item: &Item) -> Option<String> {
-    let mut out = String::new();
-    if let Some(t) = item.text.as_ref().filter(|t| !t.fragments.is_empty()) {
-        out.push_str("<table class=\"cl\"><tr><th>base wording</th><th>other wording</th></tr>");
-        for f in &t.fragments {
-            let _ = write!(
-                out,
-                "<tr><td><del>{}</del></td><td><ins>{}</ins></td></tr>",
-                esc_lines(&f.base),
-                esc_lines(&f.other)
-            );
-        }
-        out.push_str("</table>");
-    }
-    if !(item.cells.is_empty() && item.rows.is_empty() && item.columns.is_empty()) {
-        out.push_str("<table class=\"cl\"><tr><th>base</th><th>other</th><th>row</th><th>column</th><th>base value</th><th>other value</th><th>Δ</th></tr>");
-        for c in &item.columns {
-            let (b, o) = (
-                c.base.map(|v| format!("C{v}")).unwrap_or_default(),
-                c.other.map(|v| format!("C{v}")).unwrap_or_default(),
-            );
-            let what = if c.kind == RowKind::OnlyBase { "column only in base" } else { "column only in other" };
-            let _ = write!(
-                out,
-                "<tr class=\"st\"><td>{b}</td><td>{o}</td><td colspan=\"2\">{what}</td><td colspan=\"3\">{}</td></tr>",
-                esc(&c.header)
-            );
-        }
-        for r in &item.rows {
-            let (b, o) = (
-                r.base.map(|v| format!("R{v}")).unwrap_or_default(),
-                r.other.map(|v| format!("R{v}")).unwrap_or_default(),
-            );
-            let what = match r.kind {
-                RowKind::OnlyBase => "row only in base",
-                RowKind::OnlyOther => "row only in other",
-                RowKind::Moved => "row moved",
-            };
-            let _ = write!(
-                out,
-                "<tr class=\"st\"><td>{b}</td><td>{o}</td><td colspan=\"2\">{what}</td><td colspan=\"3\">{}</td></tr>",
-                esc(&r.text)
-            );
-        }
-        for (k, c) in item.cells.iter().enumerate() {
-            let kind = match c.kind {
-                CellKind::Value => "v",
-                CellKind::Format => "f",
-                CellKind::Text => "t",
-            };
-            let _ = write!(
-                out,
-                "<tr class=\"{kind}\" data-c=\"{k}\"><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"d\">{}</td></tr>",
-                c.base,
-                c.other,
-                esc(&c.row_label),
-                esc(&c.column),
-                esc_lines(&c.base_text),
-                esc_lines(&c.other_text),
-                esc(c.delta.as_deref().unwrap_or(""))
-            );
-        }
-        out.push_str("</table>");
-    }
-    (!out.is_empty()).then_some(out)
-}
-
-const STYLE: &str = r#"
-:root{--bg:#eceef1;--paper:#fff;--same:#f4f5f7;--ink:#1d2129;--muted:#6b7280;--line:#d3d7dd;--th:#e2e4e8;
---del:#ffd5d8;--del-ink:#9b1c1c;--ins:#d3f2db;--ins-ink:#1e6b33;--mov:#fff1b8;--accent:#2f5fd0;
---batang:Batang,'바탕',AppleMyungjo,serif;--gulim:Gulim,'굴림',AppleGothic,sans-serif}
-*{box-sizing:border-box}
-html,body{height:100%}
-body{margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.5 "Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif}
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:6px 12px;background:var(--paper);border-bottom:1px solid var(--line)}
-.bar h1{font-size:15px;margin:0}
-.chips span{display:inline-block;margin-right:6px;padding:1px 8px;border-radius:10px;background:var(--bg);font-size:12px}
-.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.ctl button,.ctl label{font:inherit;font-size:12px;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);cursor:pointer}
-.ctl button:hover,.ctl label:hover{border-color:var(--accent)}
-.ctl button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
-kbd{display:inline-block;min-width:1.5em;margin:0 1px;padding:0 4px;border:1px solid #b9bfc8;border-bottom-width:2px;border-radius:4px;background:#f6f7f9;color:var(--ink);font:600 11px/1.5 ui-monospace,Consolas,monospace;text-align:center;vertical-align:1px}
-.ctl button kbd{margin-left:6px}.ctl button kbd:first-child{margin:0 6px 0 0}
-#at{min-width:72px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
-.main{flex:1;min-height:0;display:flex}
-#toc{flex:none;width:220px;overflow:auto;padding:8px 6px;border-right:1px solid var(--line);font-size:12px}
-body.notoc #toc{display:none}
-#toc a{display:flex;justify-content:space-between;gap:6px;padding:3px 8px;border-radius:5px;color:var(--ink);text-decoration:none;cursor:pointer}
-#toc a:hover{background:var(--paper)}
-#toc a b{font-weight:600;color:var(--accent)}
-#toc a.clean b{color:var(--muted);font-weight:400}
-body.only #toc a.clean{opacity:.45;pointer-events:none}
-.col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;background:var(--paper)}
-.col+.col{border-left:1px solid var(--line)}
-.fname{flex:none;padding:6px 12px;border-bottom:1px solid var(--line);font:700 14px/1.4 var(--batang);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fname small{margin-right:8px;font:600 11px sans-serif}
-.col.b .fname small{color:var(--del-ink)}.col.o .fname small{color:var(--ins-ink)}
-.pane{flex:1;min-height:0;overflow:auto;position:relative}
-.blk{width:max-content;min-width:100%;padding:6px 16px;background:var(--paper)}
-.blk.same{background:var(--same)}
-.blk.changed{box-shadow:inset 3px 0 var(--accent)}
-.blk.onlyBase{background:#fff4f4;box-shadow:inset 3px 0 #e06a6a}
-.blk.onlyOther{background:#f1fbf3;box-shadow:inset 3px 0 #46a35e}
-.blk.void{background:repeating-linear-gradient(135deg,#f6f7f9 0 6px,#eceef1 6px 12px);box-shadow:none}
-.blk.sec{padding:14px 16px 4px;font-weight:700;font-size:14px;color:#1f4fbf;border-top:1px solid var(--line)}
-.blk.focus{outline:2px solid var(--accent);outline-offset:-2px}
-.loc{font:11px/1.4 sans-serif;color:var(--muted);margin-bottom:2px}
-.p,.ttl,.cttl,.warn{max-width:640px;white-space:pre-wrap;font-family:var(--batang);font-size:12pt;line-height:1.6}
-.ttl{font-weight:700;font-size:13pt}
-.cttl{font-weight:700;font-size:20pt;text-align:center;color:#1340a8}
-.warn{color:#8a5a00}
-del{background:var(--del);color:var(--del-ink);text-decoration:line-through}
-ins{background:var(--ins);color:var(--ins-ink);text-decoration:none}
-table.dsd{border-collapse:collapse;table-layout:fixed;margin:2px 0 4px;font-family:var(--gulim);font-size:11pt;line-height:1.45}
-table.dsd td,table.dsd th{border:1px solid #7d848e;padding:2px 4px;white-space:pre-wrap;overflow-wrap:anywhere}
-table.dsd th{background:var(--th);font-weight:400}
-table.dsd.nb td,table.dsd.nb th{border-color:transparent}
-td.chg-b,th.chg-b{background:var(--del)!important;color:var(--del-ink)}
-td.chg-o,th.chg-o{background:var(--ins)!important;color:var(--ins-ink)}
-td.chg-b del,th.chg-b del{background:#f3a6a6;font-weight:700}
-td.chg-o ins,th.chg-o ins{background:#9edbab;font-weight:700}
-td.hot,th.hot,tr.hot td{outline:2px solid var(--accent);outline-offset:-2px}
-tr.row-only-b td,tr.row-only-b th{background:var(--del)!important}
-tr.row-only-o td,tr.row-only-o th{background:var(--ins)!important}
-tr.row-moved td,tr.row-moved th{background:var(--mov)!important}
-.mapcol{flex:none;width:14px;display:flex;flex-direction:column;background:#e3e6ea;border-left:1px solid var(--line)}
-.mapcol .fname{padding:6px 0}
-#map{flex:1;position:relative;cursor:pointer}
-#map i{position:absolute;left:2px;right:2px;min-height:2px;border-radius:1px}
-#map i.changed{background:#5b84e6}#map i.onlyBase{background:#e06a6a}#map i.onlyOther{background:#46a35e}
-#map b{position:absolute;left:0;right:0;background:rgba(47,95,208,.12);border:1px solid rgba(47,95,208,.45);pointer-events:none}
-#info{display:none;flex:none;max-height:36vh;overflow:auto;padding:6px 14px 10px;background:var(--paper);border-top:2px solid var(--accent)}
-body.info #info{display:block}
-#info .ih{display:flex;gap:12px;align-items:baseline;margin-bottom:4px;font-size:12px;color:var(--muted)}
-#info .ih b{color:var(--ink);font-size:13px}
-table.cl{border-collapse:collapse;width:100%;margin:4px 0;font-size:12px}
-table.cl th,table.cl td{border-bottom:1px solid #e5e7eb;padding:2px 6px;text-align:left;vertical-align:top}
-table.cl tr[data-c]{cursor:pointer}
-table.cl tr[data-c]:hover td{background:#f3f6fd}
-table.cl td.d{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
-table.cl tr.f td{color:var(--muted)}
-table.cl tr.st td{background:#fafbfc}
-body.only .blk.same,body.only .blk.sec.clean{display:none}
-@media (max-width:900px){.chips{display:none}.blk{padding:4px 8px}}
-"#;
-
-const SCRIPT: &str = r#"
-(function(){
-  var body=document.body, pb=document.getElementById('pb'), po=document.getElementById('po');
-  var B=[].slice.call(pb.children), O=[].slice.call(po.children);
-  var map=document.getElementById('map'), info=document.getElementById('info'), counter=document.getElementById('at');
-  var changed=B.filter(function(b){return b.hasAttribute('data-i')&&!b.classList.contains('same')});
-  var at=-1, view=null;
-  if(window.innerWidth<900) body.classList.add('notoc');
-  // Each item is one block in each pane; both get the taller block's height.
-  function equalize(){
-    var i, h=[];
-    for(i=0;i<B.length;i++){B[i].style.height='';O[i].style.height=''}
-    for(i=0;i<B.length;i++) h.push(Math.max(B[i].offsetHeight,O[i].offsetHeight));
-    for(i=0;i<B.length;i++) if(h[i]){B[i].style.height=h[i]+'px';O[i].style.height=h[i]+'px'}
-    drawMap();
-  }
-  // A scroll in either pane moves the other. The position written to the other
-  // pane is remembered, so the echo it raises is recognized and not sent back;
-  // any other scroll there is the user's and moves this pane in turn.
-  function follow(src,dst){
-    src.addEventListener('scroll',function(){
-      var echo=src.echo; src.echo=null;
-      if(echo&&echo[0]===src.scrollTop&&echo[1]===src.scrollLeft){ showView(); return; }
-      if(dst.scrollTop!==src.scrollTop||dst.scrollLeft!==src.scrollLeft){
-        dst.scrollTop=src.scrollTop; dst.scrollLeft=src.scrollLeft;
-        // The other pane may clamp a position it cannot reach.
-        dst.echo=[dst.scrollTop,dst.scrollLeft];
-      }
-      showView();
-    },{passive:true});
-  }
-  follow(pb,po); follow(po,pb);
-  function scrollTo(el){ pb.scrollTop=Math.max(0,el.offsetTop-24); }
-  function details(el){
-    var i=el.getAttribute('data-i'), t=document.getElementById('d'+i);
-    info.innerHTML='';
-    if(t) info.appendChild(t.content.cloneNode(true));
-    else info.textContent=el.classList.contains('onlyBase')?'Only in the base document.':el.classList.contains('onlyOther')?'Only in the other document.':'No cell or wording changes to list for this item.';
-  }
-  function select(k,scroll){
-    if(!changed.length) return;
-    at=(k+changed.length)%changed.length;
-    [].forEach.call(document.querySelectorAll('.blk.focus'),function(x){x.classList.remove('focus')});
-    var el=changed[at], j=B.indexOf(el);
-    el.classList.add('focus'); O[j].classList.add('focus');
-    if(scroll) scrollTo(el);
-    counter.textContent=(at+1)+' / '+changed.length;
-    details(el);
-  }
-  function go(k){ select(k,true); }
-  document.getElementById('next').onclick=function(){go(at+1)};
-  document.getElementById('prev').onclick=function(){go(at-1)};
-  function toggle(button,cls,invert){
-    button.onclick=function(){ var on=body.classList.toggle(cls); button.setAttribute('aria-pressed',String(invert?!on:on)); equalize(); };
-    button.setAttribute('aria-pressed',String(invert?!body.classList.contains(cls):body.classList.contains(cls)));
-  }
-  toggle(document.getElementById('tocbtn'),'notoc',true);
-  toggle(document.getElementById('infobtn'),'info',false);
-  document.getElementById('only').onchange=function(e){ body.classList.toggle('only',e.target.checked); equalize(); };
-  [pb,po].forEach(function(pane){
-    var list=pane===pb?B:O;
-    pane.addEventListener('click',function(e){
-      var blk=e.target.closest('.blk'); if(!blk) return;
-      var k=changed.indexOf(B[list.indexOf(blk)]); if(k>=0) select(k,false);
-    });
-  });
-  // A change-list row outlines its cell pair in the panes.
-  info.addEventListener('click',function(e){
-    var row=e.target.closest('tr[data-c]'); if(!row||at<0) return;
-    var key='c'+changed[at].getAttribute('data-i')+'-'+row.getAttribute('data-c');
-    var cell=document.querySelector('#pb [data-k="'+key+'"]')||document.querySelector('#po [data-k="'+key+'"]');
-    hot(key);
-    if(cell){
-      var pane=cell.closest('.pane'), c=cell.getBoundingClientRect(), r=pane.getBoundingClientRect();
-      pane.scrollTop+=c.top-r.top-pane.clientHeight/3;
-      if(c.left<r.left||c.right>r.left+pane.clientWidth) pane.scrollLeft+=c.left-r.left-pane.clientWidth/3;
-    }
-  });
-  function hot(key){
-    [].forEach.call(document.querySelectorAll('.hot'),function(x){x.classList.remove('hot')});
-    if(key) [].forEach.call(document.querySelectorAll('[data-k="'+key+'"]'),function(x){x.classList.add('hot')});
-  }
-  document.addEventListener('mouseover',function(e){ var c=e.target.closest('[data-k]'); if(c) hot(c.getAttribute('data-k')); });
-  [].forEach.call(document.querySelectorAll('#toc a'),function(a){
-    a.onclick=function(e){ e.preventDefault(); var el=pb.querySelector('[data-s="'+a.getAttribute('data-s')+'"]'); if(el&&el.offsetParent) scrollTo(el); };
-  });
-  document.addEventListener('keydown',function(e){
-    if(e.target.tagName==='INPUT'||e.ctrlKey||e.metaKey||e.altKey) return;
-    if(e.key==='n'||e.key==='j') go(at+1);
-    else if(e.key==='p'||e.key==='k') go(at-1);
-    else if(e.key==='i') document.getElementById('infobtn').click();
-  });
-  function drawMap(){
-    map.innerHTML=''; var H=pb.scrollHeight||1;
-    changed.forEach(function(el,k){
-      if(!el.offsetParent) return;
-      var m=document.createElement('i');
-      m.className=el.classList.contains('onlyBase')?'onlyBase':el.classList.contains('onlyOther')?'onlyOther':'changed';
-      m.style.top=(el.offsetTop/H*100)+'%'; m.style.height=(el.offsetHeight/H*100)+'%';
-      m.onclick=function(e){e.stopPropagation();go(k)};
-      map.appendChild(m);
-    });
-    view=document.createElement('b'); map.appendChild(view); showView();
-  }
-  function showView(){ if(!view) return; var H=pb.scrollHeight||1; view.style.top=(pb.scrollTop/H*100)+'%'; view.style.height=(pb.clientHeight/H*100)+'%'; }
-  map.onclick=function(e){ pb.scrollTop=e.offsetY/map.clientHeight*pb.scrollHeight-pb.clientHeight/2; };
-  var resized=0;
-  window.addEventListener('resize',function(){clearTimeout(resized);resized=setTimeout(equalize,150)});
-  counter.textContent=changed.length?changed.length+' changes':'no changes';
-  equalize();
-  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(equalize);
-})();
-"#;
-
-fn status_class(s: Status) -> &'static str {
-    match s {
-        Status::Same => "same",
-        Status::Changed => "changed",
-        Status::OnlyBase => "onlyBase",
-        Status::OnlyOther => "onlyOther",
-    }
-}
-
-/// A self-contained side-by-side report. Each document gets its own pane,
-/// rendered at DART's sizes; the panes scroll together with every item aligned,
-/// changed cells and, within text, the changed characters highlighted, a change
-/// map, a section index, next/previous navigation, and a panel listing the
-/// selected item's changes.
-/// No external resources are loaded.
-pub fn render_html(c: &Comparison, base: &Doc, other: &Doc) -> String {
-    let section_name = |s: &str| esc(if s.is_empty() { "(document start)" } else { s });
-    let mut sections: Vec<(String, usize)> = Vec::new();
-    for item in &c.items {
-        if sections.last().is_none_or(|s| s.0 != item.section) {
-            sections.push((item.section.clone(), 0));
-        }
-        if item.status != Status::Same {
-            sections.last_mut().expect("pushed").1 += 1;
-        }
-    }
-    let mut out = String::new();
-    let s = &c.summary;
-    let _ = write!(
-        out,
-        "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>DSD 비교 — {} ↔ {}</title><style>{STYLE}</style></head><body class=\"info\">",
-        esc(&c.base.file),
-        esc(&c.other.file)
-    );
-    let _ = write!(
-        out,
-        "<header class=\"bar\"><h1>DSD 비교</h1><div class=\"chips\"><span>{} changed</span><span>{} only in base</span><span>{} only in other</span><span>{} value · {} text · {} format cells</span><span>{} rows</span></div>\
-<div class=\"ctl\"><button id=\"prev\" title=\"previous change (p or k)\"><kbd>P</kbd>◀ prev</button><span id=\"at\"></span><button id=\"next\" title=\"next change (n or j)\">next ▶<kbd>N</kbd></button>\
-<label><input type=\"checkbox\" id=\"only\"> changes only</label><button id=\"tocbtn\">sections</button><button id=\"infobtn\" title=\"show or hide the change list (i)\">details<kbd>I</kbd></button></div></header>\
-<div class=\"main\"><nav id=\"toc\">",
-        s.changed, s.only_base, s.only_other, s.value_changes, s.text_cell_changes, s.format_changes, s.row_changes,
-    );
-    for (k, (name, changed)) in sections.iter().enumerate() {
-        let _ = write!(
-            out,
-            "<a href=\"#\" data-s=\"{k}\" class=\"{}\"><span>{}</span><b>{changed}</b></a>",
-            if *changed == 0 { "clean" } else { "" },
-            section_name(name)
-        );
-    }
-    out.push_str("</nav>");
-    for (base_side, id, side, file) in [(true, "pb", "b", &c.base.file), (false, "po", "o", &c.other.file)] {
-        let doc = if base_side { base } else { other };
-        let _ = write!(
-            out,
-            "<div class=\"col {side}\"><div class=\"fname\" title=\"{f}\"><small>{}</small>{f}</div><div class=\"pane\" id=\"{id}\">",
-            if base_side { "BASE" } else { "OTHER" },
-            f = esc(file)
-        );
-        let mut current: Option<&str> = None;
-        let mut sec_index = 0;
-        for (index, item) in c.items.iter().enumerate() {
-            if current != Some(item.section.as_str()) {
-                let clean = sections.get(sec_index).is_some_and(|s| s.1 == 0);
-                let _ = write!(
-                    out,
-                    "<div class=\"blk sec{}\" data-s=\"{sec_index}\">{}</div>",
-                    if clean { " clean" } else { "" },
-                    section_name(&item.section)
-                );
-                current = Some(item.section.as_str());
-                sec_index += 1;
-            }
-            let node = if base_side { item.base_node } else { item.other_node };
-            let _ = write!(
-                out,
-                "<div class=\"blk {}{}\" data-i=\"{index}\">{}</div>",
-                status_class(item.status),
-                if node.is_none() { " void" } else { "" },
-                render_side(doc, node, item, index, base_side)
-            );
-        }
-        out.push_str("</div></div>");
-    }
-    out.push_str("<div class=\"mapcol\"><div class=\"fname\">&nbsp;</div><div id=\"map\" title=\"change map\"></div></div></div><section id=\"info\">Select a changed block, or press <kbd>N</kbd>, to list its changes here.</section>");
-    for (index, item) in c.items.iter().enumerate() {
-        if let Some(list) = change_list(item) {
-            let _ = write!(
-                out,
-                "<template id=\"d{index}\"><div class=\"ih\"><b>{}</b><span>{} ↔ {}</span></div>{list}</template>",
-                section_name(&item.section),
-                loc_label(item.base.as_ref()),
-                loc_label(item.other.as_ref())
-            );
-        }
-    }
-    let _ = write!(out, "<script>{SCRIPT}</script></body></html>");
-    out.push('\n');
     out
 }
 
@@ -1979,10 +1333,43 @@ mod tests {
         assert_eq!(delta("12.34%", "20%"), Some("+7.66%p".into()));
         assert_eq!(delta("△1,000", "-1,000"), Some("0".into()));
         assert_eq!(delta("가", "1"), None);
+        assert_eq!(delta("−200", "(150)"), Some("+50".into()));
+        // Different units have no difference; nil takes the other side's.
+        assert_eq!(delta("12%", "13"), None);
+        assert_eq!(delta("-", "1.5%"), Some("+1.5%p".into()));
+        assert_eq!(delta("5", "0%"), None);
+        assert_eq!(delta("0%", "5"), None);
+        assert_eq!(cell_change("5", "0%"), Some((CellKind::Value, None)));
         assert_eq!(cell_change("1,000", "1000").map(|c| c.0), Some(CellKind::Format));
         assert_eq!(cell_change("-", "").map(|c| c.0), Some(CellKind::Format));
+        assert_eq!(cell_change("−", "-").map(|c| c.0), Some(CellKind::Format));
+        assert_eq!(cell_change("-", "0.00%").map(|c| c.0), Some(CellKind::Format));
+        assert_eq!(cell_change("12%", "12"), Some((CellKind::Value, None)));
         assert_eq!(cell_change("1,000", "1,001").map(|c| c.0), Some(CellKind::Value));
         assert_eq!(cell_change("㈜가나다테크(*1)", "주식회사 가나다테크(*2)").map(|c| c.0), Some(CellKind::Format));
+    }
+
+    #[test]
+    fn rates_are_over_the_base_magnitude() {
+        let r = |a, b| rate(a, b).unwrap_or_default();
+        assert_eq!(r("1,234,000", "1,299,433"), "+5.3%");
+        assert_eq!(r("(200)", "△150"), "+25.0%");
+        assert_eq!(r("81", "941"), "+1,061.7%");
+        // A small change keeps two significant digits instead of reading as 0.0%.
+        assert_eq!(r("1,000,000", "1,000,400"), "+0.040%");
+        for (a, b) in [
+            ("-", "100"),
+            ("0", "5"),
+            ("5", "0%"),
+            ("-", "5%"),
+            ("2024", "2025"),
+            ("12%", "13"),
+            ("1,000", "1000"),
+            ("가", "1"),
+        ] {
+            assert_eq!(rate(a, b), None, "{a} → {b}");
+        }
+        assert_eq!(r("2,024", "2,100"), "+3.8%");
     }
 
     #[test]
@@ -1990,34 +1377,6 @@ mod tests {
         let k = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         let p = pair_keys(&k(&["a", "현금및현금성자산", "c"]), &k(&["a", "현금및현금성자산(주1)", "x", "c"]));
         assert_eq!(p, vec![(Some(0), Some(0)), (Some(1), Some(1)), (None, Some(2)), (Some(2), Some(3))]);
-    }
-
-    #[test]
-    fn usermarks_become_validated_css() {
-        assert_eq!(
-            usermark_css("F-BT12  0X1A2B3C BC0XFFFFFF B A-R"),
-            format!(
-                "font-family:{BATANG};font-size:12pt;color:#1A2B3C;background-color:#FFFFFF;font-weight:700;text-align:right;"
-            )
-        );
-        assert_eq!(usermark_css("F-10 !B"), "font-size:10pt;font-weight:400;");
-        // Malformed values never reach the style attribute.
-        assert_eq!(usermark_css("0X12;}x BC0XGGGGGG F-999 F-1 Q"), "");
-    }
-
-    #[test]
-    fn marks_narrow_to_changed_characters() {
-        // An appended note reference or a swapped syllable marks only those characters.
-        assert_eq!(render_words("가나재고(주9)", Some("가나재고"), false), "가나재고<ins>(주9)</ins>");
-        assert_eq!(render_words("갑동의 방침", Some("을동의 방침"), true), "<del>갑</del>동의 방침");
-        assert_eq!(render_words("제 4 기(재작성)", Some("제 4 기"), false), "제 4 기<ins>(재작성)</ins>");
-        // A rewrite marks whole words; inserted words are marked whole.
-        assert_eq!(render_words("가나다", Some("라마바"), true), "<del>가나다</del>");
-        assert_eq!(render_words("가 나 다", Some("가 다"), false), "가 <ins>나</ins> 다");
-        assert_eq!(render_words("a<b", Some("a<c"), false), "a&lt;<ins>b</ins>");
-        // A run too long to align within the budget keeps whole-word marks.
-        let long = "가".repeat(8000);
-        assert_eq!(render_words(&format!("{long}나"), Some(&long), false), format!("<ins>{long}나</ins>"));
     }
 
     #[test]

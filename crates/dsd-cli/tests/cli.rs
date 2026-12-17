@@ -987,7 +987,7 @@ fn compare_aligns_by_content() {
     assert_eq!(t3["status"], "changed");
     let cell = t3["cells"].as_array().unwrap().iter().find(|c| c["kind"] == "value").unwrap();
     assert_eq!((cell["base"].as_str(), cell["delta"].as_str()), (Some("R3C2"), Some("+100,000")));
-    assert_eq!(cell["rowLabel"], "Ⅰ.유동자산");
+    assert_eq!((cell["rowLabel"].as_str(), cell["rate"].as_str()), (Some("Ⅰ.유동자산"), Some("+6.7%")));
     assert!(t3["rows"].as_array().unwrap().iter().any(|r| r["kind"] == "onlyOther" && r["other"] == 5));
     assert!(items.iter().any(|i| i["base"]["table"] == 4 && i["status"] == "onlyBase"));
     let text = items.iter().find(|i| i["kind"] == "text" && i["status"] == "changed").unwrap();
@@ -998,36 +998,113 @@ fn compare_aligns_by_content() {
     assert_eq!(all["summary"]["valueChanges"], r["summary"]["valueChanges"]);
 
     let txt = dsd(["compare", &s(&w.src()), &s(&other), "--format", "text"]).stdout;
-    assert!(txt.contains("R3C2 -> R3C2 Ⅰ.유동자산 / 제 5 기: \"1,500,000\" -> \"1,600,000\"  Δ +100,000"), "{txt}");
+    assert!(
+        txt.contains("R3C2 -> R3C2 Ⅰ.유동자산 / 제 5 기: \"1,500,000\" -> \"1,600,000\"  Δ +100,000 (+6.7%)"),
+        "{txt}"
+    );
     dsd(["compare", &s(&w.src()), &s(&other), "--format", "html"]).fails("invalid_argument");
     let html = w.path("c.html");
     let r = dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
     assert_eq!(r["format"], "html");
     let page = std::fs::read_to_string(&html).unwrap();
-    assert!(page.starts_with("<!doctype html>") && page.contains("class=\"chg-o\"") && page.contains("<ins>및</ins>"));
-    // A changed text cell keeps its cell mark and also marks the characters that differ;
-    // a changed number is marked as a whole cell only.
+    assert!(page.starts_with("<!doctype html>") && page.contains("<ins>및 개요</ins>"), "{page}");
+    // A changed text cell also marks the characters that differ; a changed number is
+    // marked as a whole cell only.
     assert!(page.contains("제 4 기<ins>(재작성)</ins></th>"), "{page}");
     // A note-reference-only change is a format change, and its characters are marked too.
     assert!(page.contains("현금및현금성자산<ins>(주1)</ins></td>"), "{page}");
-    // The keyboard shortcuts are shown as keycaps on their buttons.
-    assert!(["<kbd>N</kbd>", "<kbd>P</kbd>", "<kbd>I</kbd>"].iter().all(|k| page.contains(k)));
     assert!(page.contains(">1,600,000</td>") && !page.contains("<ins>1,600,000</ins>"));
-    // One pane per document, with one block per item in each, so the panes align.
-    let pane = |id: &str| {
-        let start = page.find(&format!("id=\"{id}\"")).unwrap();
-        let end = page[start..].find("<div class=\"col ").map_or(page.len(), |e| start + e);
-        page[start..end].matches("class=\"blk ").count()
-    };
-    assert!(pane("pb") > 0 && pane("pb") == pane("po"), "{} vs {}", pane("pb"), pane("po"));
+    // Every change is numbered once, marked in a pane, and described with both values.
+    let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
+    let changes: Value = serde_json::from_str(&data[..data.find("</script>").unwrap()]).unwrap();
+    let changes = changes.as_array().unwrap();
+    assert!((0..changes.len()).all(|n| page.contains(&format!(" data-d=\"{n}\""))), "{changes:?}");
+    let value = changes.iter().find(|c| c["place"] == "T3 R3C2").unwrap();
+    assert_eq!(
+        (
+            value["s"].as_str(),
+            value["old"].as_str(),
+            value["new"].as_str(),
+            value["dif"].as_str(),
+            value["rate"].as_str()
+        ),
+        (Some("changed"), Some("1,500,000"), Some("1,600,000"), Some("+100,000"), Some("+6.7%"))
+    );
+    assert!(changes.iter().any(|c| c["s"] == "added" && c["kind"] == "행" && c["place"] == "T3 R5"));
+    assert!(changes.iter().any(|c| c["s"] == "removed" && c["kind"] == "표" && c["place"] == "T4"));
+    // One pane per document, with one block per item in each, so the panes align; the
+    // inserted row stands against a gap.
+    let (before, after) = page[page.find("id=\"pb\"").unwrap()..].split_once("id=\"po\"").unwrap();
+    let count = |pane: &str, what: &str| pane.matches(what).count();
+    assert!(count(before, "class=\"blk ") > 0 && count(before, "class=\"blk ") == count(after, "class=\"blk "));
+    assert_eq!((count(before, "<tr class=\"gap\""), count(after, "<tr class=\"gap\"")), (1, 0));
     assert!(page.contains("<col style=\"width:"), "tables keep DART's column widths");
-    assert!(page.contains("<template id=\"d"), "changed items carry a change list");
     assert!(!page.contains("http://") && !page.contains("https://"), "the report loads nothing external");
     dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).fails("output_exists");
 
     // Same document: nothing differs.
     let same = dsd(["compare", &s(&w.src()), &s(&w.src())]).ok();
     assert_eq!((same["summary"]["changed"].as_u64(), same["items"].as_array().unwrap().len()), (Some(0), 0));
+}
+
+#[test]
+fn compare_files_an_added_note_under_its_own_heading() {
+    let w = Work::new("compare-note");
+    let end = "<PGBRK></PGBRK>\r\n</SECTION-2>";
+    let added = format!("<P>2. 우발부채</P>\r\n<P>계류 중인 소송 사건의 가액은 120백만원입니다.</P>\r\n{end}");
+    let other = w.variant("other.dsd", &replace_once(&w.contents(), end, &added));
+    let sections = |a: &std::path::Path, b: &std::path::Path| -> Vec<(String, String)> {
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        let r = dsd(["compare", &s(a), &s(b)]).ok();
+        r["items"].as_array().unwrap().iter().map(|i| (text(&i["status"]), text(&i["section"]))).collect()
+    };
+    let expect = |status: &str| vec![(status.to_owned(), "2. 우발부채".to_owned()); 2];
+    assert_eq!(sections(&w.src(), &other), expect("onlyOther"));
+    assert_eq!(sections(&other, &w.src()), expect("onlyBase"));
+
+    // Numbering restarts in a new region, so a heading can repeat: the added
+    // note is its own even though the first "1. 일반사항" pairs.
+    let end = "</SECTION-1>\r\n</BODY>";
+    let shared = "<SECTION-1 ACLASS=\"MANDATORY\">\r\n<TITLE ATOC=\"Y\">부록</TITLE>\r\n<P>양쪽에 있는 문단입니다.</P>\r\n</SECTION-1>\r\n";
+    let added = "<SECTION-1 ACLASS=\"MANDATORY\">\r\n<TITLE ATOC=\"Y\">별첨</TITLE>\r\n<P>1. 일반사항</P>\r\n<P>새로 더한 문단입니다.</P>\r\n</SECTION-1>\r\n";
+    let base = w.variant("base2.dsd", &replace_once(&w.contents(), end, &format!("</SECTION-1>\r\n{shared}</BODY>")));
+    let other =
+        w.variant("other2.dsd", &replace_once(&w.contents(), end, &format!("</SECTION-1>\r\n{shared}{added}</BODY>")));
+    let only: Vec<String> =
+        sections(&base, &other).into_iter().filter(|(status, _)| status == "onlyOther").map(|p| p.1).collect();
+    assert_eq!(only, ["별첨", "1. 일반사항", "1. 일반사항"]);
+}
+
+#[test]
+fn compare_report_gaps_respect_row_spans() {
+    let w = Work::new("compare-span");
+    // A cell spanning both rows below the header, then a row inserted inside the span.
+    let xml = w.contents();
+    let at = xml.find(">홍길동</TD>").unwrap();
+    let open = xml[..at].rfind("<TD").unwrap();
+    let base_xml = format!("{}<TD ROWSPAN=\"2\"{}", &xml[..open], &xml[open + 3..]).replacen(
+        "<TD HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">기타</TD>\r\n",
+        "",
+        1,
+    );
+    let row = "<TR ACOPY=\"Y\" ADELETE=\"Y\" HEIGHT=\"30\">\r\n<TE ACODE=\"SH5_NM\" ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">";
+    let inserted = format!(
+        "{row}7,777</TE>\r\n<TD ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">7.00%</TD>\r\n</TR>\r\n\r\n{row}40,000<"
+    );
+    let other_xml = replace_once(&base_xml, &format!("{row}40,000<"), &inserted).replacen(
+        "<TD ROWSPAN=\"2\"",
+        "<TD ROWSPAN=\"3\"",
+        1,
+    );
+    let (base, other) = (w.variant("base.dsd", &base_xml), w.variant("other.dsd", &other_xml));
+    let html = w.path("c.html");
+    dsd(["compare", &s(&base), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    let (before, _) = page[page.find("id=\"pb\"").unwrap()..].split_once("id=\"po\"").unwrap();
+    // The spanning cell covers the gap, and the gap fills the other two columns.
+    let gap = &before[before.find("<tr class=\"gap\"").unwrap()..];
+    assert!(gap[..gap.find("</tr>").unwrap()].ends_with("<td colspan=\"2\"></td>"), "{before}");
+    assert!(before.contains("rowspan=\"3\""), "{before}");
 }
 
 #[test]
@@ -1051,6 +1128,25 @@ fn compare_matches_columns_by_header_and_moved_rows() {
     let t3 = r["items"].as_array().unwrap().iter().find(|i| i["base"]["table"] == 3).unwrap().clone();
     assert_eq!(t3["columns"], json!([{"kind": "onlyOther", "other": 2, "header": "제 6 기"}]));
     assert!(t3["cells"].as_array().is_none_or(Vec::is_empty), "{t3}");
+}
+
+#[test]
+fn compare_report_marks_added_columns_that_every_row_merges() {
+    let w = Work::new("compare-merged-cols");
+    // Two columns added to the balance sheet, merged into one cell in each row.
+    let xml = w.contents();
+    let start = xml.find("<TABLE ACLASS=\"NORMAL\" AFIXTABLE=\"N\" BORDER=\"1\" WIDTH=\"626\">").unwrap();
+    let end = start + xml[start..].find("</TABLE>").unwrap();
+    let col = "<COL WIDTH=\"50\"></COL>\r\n";
+    let table = xml[start..end]
+        .replace("</COLGROUP>", &format!("{col}{col}</COLGROUP>"))
+        .replace("</TR>", "<TD COLSPAN=\"2\" HEIGHT=\"23\" WIDTH=\"91\">비고</TD>\r\n</TR>");
+    let other = w.variant("other.dsd", &format!("{}{table}{}", &xml[..start], &xml[end..]));
+    let html = w.path("c.html");
+    let r = dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    assert_eq!(r["summary"]["columnChanges"], 2, "{r}");
+    let page = std::fs::read_to_string(&html).unwrap();
+    assert!(page.contains("colspan=\"2\" class=\"d added\" data-d=\"0 1\""), "{page}");
 }
 
 #[test]
@@ -2130,4 +2226,62 @@ fn foot_needs_judgment_for_figures_beyond_the_compared_places() {
     let c = r["checks"].as_array().unwrap().iter().find(|c| c["id"] == "a:tiny").unwrap();
     assert_eq!(c["status"], "needsJudgment", "not compared at a precision that would hide its digits");
     assert!(c["reason"].as_str().unwrap().contains("31 decimal places"));
+}
+
+#[test]
+fn compare_report_reaches_a_column_only_a_merged_cell_covers() {
+    let w = Work::new("compare-merged-col");
+    let xml = w.contents();
+    // Widen the shareholder table's last column into two in every row, so the new
+    // grid column has no cell of its own.
+    let other_xml = xml
+        .replacen("<COL WIDTH=\"200\"></COL>\r\n</COLGROUP>", "<COL WIDTH=\"100\"></COL>\r\n<COL WIDTH=\"100\"></COL>\r\n</COLGROUP>", 1)
+        .replacen("COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"391\">당기말", "COLSPAN=\"3\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"391\">당기말", 1)
+        .replacen("<TH ACOPYCOL=\"Y\" ADELETECOL=\"Y\" AMOVECOL=\"N\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">지분율(%)", "<TH ACOPYCOL=\"Y\" ADELETECOL=\"Y\" AMOVECOL=\"N\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">지분율(%)", 1)
+        .replacen("<TD ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">60.00%", "<TD ALIGN=\"RIGHT\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">60.00%", 1)
+        .replacen("<TD ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">40.00%", "<TD ALIGN=\"RIGHT\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">40.00%", 1)
+        .replacen(">60,000<", ">61,000<", 1);
+    let other = w.variant("other.dsd", &other_xml);
+    let r = dsd(["compare", &s(&w.src()), &s(&other)]).ok();
+    assert_eq!(r["items"][0]["columns"], json!([{"kind": "onlyOther", "other": 4, "header": "당기말 / 지분율(%)"}]));
+    let html = w.path("c.html");
+    dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    // Every change has a place to step to; the merged cells over the new column
+    // carry its number without being marked added.
+    let reachable = |page: &str| -> usize {
+        let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
+        let changes: Value = serde_json::from_str(&data[..data.find("</script>").unwrap()]).unwrap();
+        let targets: Vec<&str> = page.split(" data-d=\"").skip(1).map(|t| &t[..t.find('"').unwrap()]).collect();
+        for n in 0..changes.as_array().unwrap().len() {
+            assert!(targets.iter().any(|t| t.split(' ').any(|d| d == n.to_string())), "change {n} has no target");
+        }
+        changes.as_array().unwrap().iter().position(|c| c["kind"] == "열").unwrap()
+    };
+    let column = reachable(&page);
+    let merged = format!(
+        "<td colspan=\"2\" data-d=\"{column}\" style=\"text-align:right;vertical-align:middle;white-space:nowrap;\">60.00%</td>"
+    );
+    assert!(page.contains(&merged), "{page}");
+    assert!(!page.contains("class=\"d added\""), "a cell over a paired column is not marked added");
+
+    // A column only an added row has a cell in: that cell carries it.
+    let row = "<TR ACOPY=\"Y\" ADELETE=\"Y\" HEIGHT=\"30\">\r\n<TD HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">";
+    let ragged = xml
+        .replacen(
+            "<COL WIDTH=\"200\"></COL>\r\n</COLGROUP>",
+            "<COL WIDTH=\"100\"></COL>\r\n<COL WIDTH=\"100\"></COL>\r\n</COLGROUP>",
+            1,
+        )
+        .replacen(
+            &format!("{row}기타</TD>"),
+            &format!("{row}신규</TD>\r\n<TD>1</TD>\r\n<TD>2%</TD>\r\n<TD>비고</TD>\r\n</TR>\r\n{row}기타</TD>"),
+            1,
+        );
+    let other = w.variant("ragged.dsd", &ragged);
+    let html = w.path("ragged.html");
+    dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    let column = reachable(&page);
+    assert!(page.contains(&format!("<td data-d=\"{column}\">비고</td>")), "{page}");
 }
