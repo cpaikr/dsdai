@@ -1011,8 +1011,10 @@ fn compare_aligns_by_content() {
     // A changed text cell also marks the characters that differ; a changed number is
     // marked as a whole cell only.
     assert!(page.contains("제 4 기<ins>(재작성)</ins></th>"), "{page}");
-    // A note-reference-only change is a format change, and its characters are marked too.
+    // A note-reference-only change is a format change, drawn and counted in its own
+    // tone, and its characters are marked too.
     assert!(page.contains("현금및현금성자산<ins>(주1)</ins></td>"), "{page}");
+    assert!(page.contains("class=\"d changed fmt\"") && page.contains("data-count=\"fmt\">표기 <b>1</b>"), "{page}");
     assert!(page.contains(">1,600,000</td>") && !page.contains("<ins>1,600,000</ins>"));
     // Every change is numbered once, marked in a pane, and described with both values.
     let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
@@ -1041,10 +1043,20 @@ fn compare_aligns_by_content() {
     assert!(page.contains("<col style=\"width:"), "tables keep DART's column widths");
     assert!(!page.contains("http://") && !page.contains("https://"), "the report loads nothing external");
     assert!(
-        page.contains("<kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 변경</dd>"),
+        page.contains("<dt><kbd>J</kbd></dt><dd>다음 변경</dd><dt><kbd>K</kbd></dt><dd>이전 변경</dd>"),
         "J and K are the only stepping keys"
     );
     assert!(!page.contains("<kbd>N</kbd>") && !page.contains("k === 'n'"));
+    // The panel's switches name their keys; formatting starts shown. The header
+    // holds the panel button and a search of both documents.
+    for (id, key) in [("only", 'O'), ("fmt", 'F')] {
+        let switch = &page[page.find(&format!("id=\"{id}\"")).expect(id)..];
+        assert!(
+            switch[..switch.find("</label>").unwrap()].ends_with(&format!("<kbd aria-hidden=\"true\">{key}</kbd>"))
+        );
+    }
+    assert!(page.contains("id=\"fmt\" checked") && page.contains("id=\"panel\" aria-expanded=\"true\""));
+    assert!(page.contains("<input type=\"search\" id=\"find\"") && page.contains("role=\"switch\" id=\"findin\""));
     dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).fails("output_exists");
 
     // Same document: nothing differs.
@@ -1152,6 +1164,30 @@ fn compare_report_marks_added_columns_that_every_row_merges() {
     assert_eq!(r["summary"]["columnChanges"], 2, "{r}");
     let page = std::fs::read_to_string(&html).unwrap();
     assert!(page.contains("colspan=\"2\" class=\"d added\" data-d=\"0 1\""), "{page}");
+}
+
+#[test]
+fn compare_report_lists_a_run_of_unchanged_sections_as_one_line() {
+    let w = Work::new("compare-run");
+    let edits = w.path("edits.json");
+    std::fs::write(&edits, json!([{"op": "set-cell", "table": 4, "row": 3, "col": 2, "text": "61,000"}]).to_string())
+        .unwrap();
+    let other = w.path("other.dsd");
+    dsd(["apply", &s(&w.src()), &s(&edits), "-o", &s(&other)]).ok();
+    let html = w.path("c.html");
+    dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    let nav = &page[page.find("<nav").unwrap()..page.find("</nav>").unwrap()];
+    // The four sections before the changed note fold into one closed line that
+    // still holds a row for each, and the changed note stands outside it.
+    let run = &nav[nav.find("<div class=\"run\">").expect("folded run")..];
+    let run = &run[..run.find("</div>").unwrap()];
+    assert!(run.contains("aria-expanded=\"false\"") && run.contains("같은 항목 4개"), "{nav}");
+    assert_eq!(run.matches("class=\"same\"").count(), 4, "{nav}");
+    assert!(
+        !run.contains("일반사항") && nav.contains("<span class=\"no\">1</span><span class=\"t\">일반사항"),
+        "{nav}"
+    );
 }
 
 #[test]

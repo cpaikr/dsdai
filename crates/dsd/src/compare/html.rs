@@ -8,8 +8,10 @@
 //!
 //! Every change the comparison lists (a cell, a row, a column, a paragraph, a
 //! table) gets one number in document order. Its elements on both sides carry
-//! that number in `data-d`, and the embedded JSON holds what the tooltip says.
-//! The report adds no comparison logic of its own.
+//! that number in `data-d`, and the embedded JSON holds what its card says. The
+//! page script numbers the changes it shows, tags them, steps through them, and
+//! searches both documents; the look is in `DESIGN.md`. The report adds no
+//! comparison logic of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -289,12 +291,12 @@ fn render_parts(parts: &[Part], base_side: bool) -> String {
     out
 }
 
-/// How much of an unchanged stretch the tooltip keeps next to a change, in
+/// How much of an unchanged stretch the card keeps next to a change, in
 /// characters, and the least it must hide for folding to be worth it.
 const FOLD_CONTEXT: usize = 24;
 const FOLD_MIN_HIDDEN: usize = 16;
 
-/// Woven texts for the tooltip: the page shows them whole, so long unchanged
+/// Woven texts for the card: the page shows them whole, so long unchanged
 /// stretches are cut to what stands next to a change.
 fn folded(parts: &[Part]) -> Vec<(Mark, String)> {
     let last = parts.len().saturating_sub(1);
@@ -321,7 +323,7 @@ fn folded(parts: &[Part]) -> Vec<(Mark, String)> {
 // ---------------------------------------------------------------------------
 // changes
 
-/// One numbered change as the tooltip describes it.
+/// One numbered change as its card describes it.
 #[derive(Debug, Default, Serialize)]
 struct Change {
     /// `changed`, `added`, `removed`, or `moved`: its color and shape.
@@ -356,6 +358,12 @@ const SHORT: usize = 24;
 impl Change {
     fn new(s: &'static str, kind: &'static str, at: String, place: String, sec: usize) -> Self {
         Self { s, kind, at, place, sec, ..Self::default() }
+    }
+
+    /// The tone it is drawn and counted in: its status, or `fmt` for a 표기
+    /// difference, so a respelling never reads as an edit.
+    fn tone(&self) -> &'static str {
+        if self.fmt { "fmt" } else { self.s }
     }
 
     fn set_texts(&mut self, base: &str, other: &str, parts: &[Part]) {
@@ -433,7 +441,7 @@ fn mark_cell(c: &CellChange, tables: [&str; 2], sec: usize, changes: &mut Vec<Ch
     let number = [&c.base_text, &c.other_text].map(|t| parse_number(t).is_some());
     let numeric = (number[0] || empty[0]) && (number[1] || empty[1]);
     let (kind, cue) = match c.kind {
-        CellKind::Format => ("표기", "f"),
+        CellKind::Format => ("표기", "fmt"),
         _ if numeric => ("숫자", "v"),
         _ => ("문구", "t"),
     };
@@ -787,18 +795,22 @@ impl Section<'_> {
     }
 }
 
-/// The sections as one line of stations; a run of unchanged ones folds.
+/// The section list: a row per section, and a run of two or more unchanged
+/// sections as one line that opens into them, so the list leads with what
+/// changed. `report.js` writes each row's count.
 fn nav(out: &mut String, sections: &[Section]) {
-    out.push_str("<nav aria-label=\"목차\">");
+    out.push_str(r#"<nav aria-label="목차">"#);
     let mut k = 0;
     for run in sections.chunk_by(|a, b| a.changes == 0 && b.changes == 0) {
         let fold = run.len() > 1;
         if fold {
+            let ((a, first), (b, last)) = (run[0].split(), run[run.len() - 1].split());
+            let range = if a.is_empty() || b.is_empty() { String::new() } else { format!("{a} ~ {b}") };
             let _ = write!(
                 out,
-                "<details class=\"run\"><summary><span class=\"t\">{} ~ {}</span><span class=\"n\">변경 없음 {}</span></summary>",
-                esc(run[0].split().1),
-                esc(run[run.len() - 1].split().1),
+                r#"<div class="run"><button type="button" class="fold" aria-expanded="false" title="{} ~ {}"><span class="no">{range}</span><span class="t">같은 항목 {}개</span></button>"#,
+                esc(first),
+                esc(last),
                 run.len()
             );
         }
@@ -806,55 +818,90 @@ fn nav(out: &mut String, sections: &[Section]) {
             let (no, title) = s.split();
             let _ = write!(
                 out,
-                "<a href=\"#\" data-s=\"{k}\" class=\"{}\" title=\"{title}\"><span class=\"no\">{no}</span><span class=\"t\">{title}</span><span class=\"n\"></span></a>",
+                r##"<a href="#" data-s="{k}" class="{}" title="{title}"><span class="no">{no}</span><span class="t">{title}</span><span class="n"></span></a>"##,
                 s.status,
                 title = esc(title),
             );
             k += 1;
         }
         if fold {
-            out.push_str("</details>");
+            out.push_str("</div>");
         }
     }
     out.push_str("</nav>");
 }
 
-/// The keys `report.js` answers to, and what each cue on a change means.
-const KEYS: &str = "<div class=\"keys\"><dl>\
-<dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 변경</dd>\
-<dt><kbd>Shift</kbd> + <kbd>J</kbd> <kbd>K</kbd></dt><dd>다음, 이전 항목</dd>\
-<dt><kbd>F</kbd></dt><dd>표기 차이 표시</dd>\
-<dt><kbd>Esc</kbd></dt><dd>설명 닫기</dd></dl>\
-<dl class=\"cues\"><dt><span class=\"cue v\">12</span></dt><dd>숫자</dd>\
-<dt><span class=\"cue\"><del>가</del><ins>나</ins></span></dt><dd>문구</dd>\
-<dt><span class=\"cue f\"></span></dt><dd>표기만 다름</dd></dl></div>";
+/// What the report shows, over the section list. Each switch names its key,
+/// which `report.js` answers to.
+fn toggles(out: &mut String) {
+    out.push_str(r#"<div class="toggles" role="group" aria-label="보기">"#);
+    for (id, checked, label, title, key) in [
+        ("only", "", "변경된 부분만", "변경된 부분만 보기 (O)", 'O'),
+        ("fmt", " checked", "표기 차이 표시", "표기만 다른 변경 표시 (F)", 'F'),
+    ] {
+        let _ = write!(
+            out,
+            r#"<label title="{title}"><input type="checkbox" role="switch" id="{id}"{checked} aria-keyshortcuts="{key}"> {label}<kbd aria-hidden="true">{key}</kbd></label>"#
+        );
+    }
+    out.push_str("</div>");
+}
 
+/// The keys `report.js` answers to, under the section list. The switches
+/// show theirs beside them.
+fn key_list(out: &mut String) {
+    out.push_str(r#"<div class="keys" role="group" aria-label="단축키"><dl>"#);
+    for (keys, action) in [
+        (&["J"][..], "다음 변경"),
+        (&["K"], "이전 변경"),
+        (&["Shift", "J"], "다음 변경 항목"),
+        (&["Shift", "K"], "이전 변경 항목"),
+        (&["/"], "검색"),
+        (&["Enter"], "다음 검색 결과"),
+        (&["Alt", "C"], "변경 내역만 검색"),
+        (&["B"], "왼쪽 패널 숨기기"),
+        (&["Esc"], "설명, 검색 닫기"),
+    ] {
+        // Keys pressed together join with +.
+        let caps: Vec<String> = keys.iter().map(|key| format!("<kbd>{key}</kbd>")).collect();
+        let _ = write!(out, "<dt>{}</dt><dd>{action}</dd>", caps.join(" + "));
+    }
+    out.push_str("</dl></div>");
+}
+
+const PANEL_ICON: &str = r#"<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>"#;
+const ARROW_ICON: &str = r#"<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" role="img" aria-label="에서"><path d="M1 7h11M8 3l4 4-4 4"/></svg>"#;
+const FIND_ICON: &str = r#"<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>"#;
+
+/// What is compared, how much changed by tone, the search, and the stepper.
 fn header(out: &mut String, c: &Comparison, changes: &[Change]) {
     let _ = write!(
         out,
-        "<header><div class=\"files\"><span class=\"file\" title=\"{0}\">{0}</span><span class=\"arrow\">→</span><span class=\"file\" title=\"{1}\">{1}</span></div><div class=\"counts\">",
+        r#"<header><button type="button" id="panel" aria-expanded="true" aria-controls="side" aria-label="왼쪽 패널" title="왼쪽 패널 숨기기 또는 보이기 (B)">{PANEL_ICON}</button><div class="files"><span class="file" title="{0}">{0}</span>{ARROW_ICON}<span class="file" title="{1}">{1}</span></div><div class="counts">"#,
         esc(&c.base.file),
         esc(&c.other.file)
     );
     if changes.is_empty() {
         out.push_str("<span>두 문서의 내용이 같습니다.</span>");
     }
-    for (status, label) in [("changed", "변경"), ("added", "추가"), ("removed", "삭제"), ("moved", "이동")] {
-        let n = changes.iter().filter(|c| c.s == status).count();
+    for (tone, label) in
+        [("changed", "변경"), ("fmt", "표기"), ("added", "추가"), ("removed", "삭제"), ("moved", "이동")]
+    {
+        let n = changes.iter().filter(|c| c.tone() == tone).count();
         if n > 0 {
-            let _ = write!(out, "<span class=\"count {status}\" data-count=\"{status}\">{label} <b>{n}</b></span>");
+            let _ = write!(out, r#"<span class="count tone {tone}" data-count="{tone}">{label} <b>{n}</b></span>"#);
         }
     }
-    out.push_str(
-        "</div><div class=\"ride\"><button type=\"button\" id=\"prev\">이전</button><span id=\"pos\"></span><button type=\"button\" id=\"next\">다음</button></div>\
-<div class=\"toggles\"><label><input type=\"checkbox\" id=\"only\"> 변경된 부분만 보기</label>\
-<label><input type=\"checkbox\" id=\"fmt\" checked> 표기 차이 표시</label></div></header>",
+    let _ = write!(
+        out,
+        r#"</div><div class="find" role="search">{FIND_ICON}<input type="search" id="find" placeholder="검색 (/)" aria-label="문서 내용 검색" autocomplete="off" spellcheck="false"><output id="found" aria-live="polite"></output><span class="go" title="다음 결과 (Enter), 이전 결과 (Shift+Enter)"><kbd>Enter</kbd> 다음</span><label title="변경된 내용에서만 검색 (Alt+C)"><input type="checkbox" role="switch" id="findin" aria-keyshortcuts="Alt+C"> 변경 내역만<kbd aria-hidden="true">Alt+C</kbd></label></div><div class="ride"><button type="button" id="prev" title="이전 변경 (K), Shift+K는 이전 변경 항목">이전</button><span id="pos">{}</span><button type="button" id="next" title="다음 변경 (J), Shift+J는 다음 변경 항목">다음</button></div></header>"#,
+        if changes.is_empty() { "변경 없음".to_owned() } else { format!("- / {}", changes.len()) }
     );
 }
 
 /// A self-contained side-by-side report of a comparison and its two documents:
 /// each in its own pane at DART's sizes, every change marked in place, numbered,
-/// stepped through by key, and described in a tooltip with both values.
+/// stepped through by key, and described on a card with both values.
 /// No external resources are loaded.
 pub fn render_html(c: &Comparison, base: &Doc, other: &Doc) -> String {
     let mut changes: Vec<Change> = Vec::new();
@@ -883,14 +930,15 @@ pub fn render_html(c: &Comparison, base: &Doc, other: &Doc) -> String {
         esc(&c.other.file)
     );
     header(&mut out, c, &changes);
-    out.push_str("<main><div class=\"side\">");
+    out.push_str(r#"<main><div class="side" id="side">"#);
+    toggles(&mut out);
     nav(&mut out, &sections);
-    out.push_str(KEYS);
-    out.push_str("</div><div class=\"panes\">");
+    key_list(&mut out);
+    out.push_str(r#"</div><div class="panes">"#);
     for (side, id, info, doc) in [(0, "pb", &c.base, base), (1, "po", &c.other, other)] {
         let _ = write!(
             out,
-            "<div class=\"col\"><div class=\"pane-label\"><span class=\"no\">{label}</span><span class=\"file\" title=\"{file}\">{file}</span><span class=\"no\">{}</span></div><div class=\"pane\" id=\"{id}\" tabindex=\"0\" role=\"region\" aria-label=\"{label} 문서\">",
+            r#"<div class="col"><div class="pane-label"><b>{label}</b><span class="file" title="{file}">{file}</span><span class="no">{}</span></div><div class="pane" id="{id}" tabindex="0" role="region" aria-label="{label} 문서">"#,
             esc(info.document.as_deref().unwrap_or("")),
             label = SIDES[side],
             file = esc(&info.file),
