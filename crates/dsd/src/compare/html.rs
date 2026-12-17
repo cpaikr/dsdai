@@ -11,7 +11,7 @@
 //! that number in `data-d`, and the embedded JSON holds what the tooltip says.
 //! The report adds no comparison logic of its own.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use serde::Serialize;
@@ -193,23 +193,40 @@ fn push(parts: &mut Vec<Part>, mark: Mark, base: &str, other: &str) {
     }
 }
 
-/// A text's characters, with each figure (`1,234.5`) as one token: marking the digits
-/// two amounts happen not to share would say nothing.
+/// Signs a figure can carry in prose (`−100`, `△1,000`).
+const SIGNS: [char; 5] = ['-', '−', '－', '△', '▲'];
+
+/// A text's characters, with each figure (`1,234.5`, `−100`) as one token: marking
+/// the digits two amounts happen not to share would say nothing. A sign joins the
+/// figure it leads, but not after a digit, where it joins two (`2024-2025`).
 fn tokens(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = text;
+    let mut prev = None::<char>;
     while let Some(first) = rest.chars().next() {
         let mut end = first.len_utf8();
-        if first.is_ascii_digit() {
-            let run = rest.find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.')).unwrap_or(rest.len());
+        let sign = SIGNS.contains(&first)
+            && !prev.is_some_and(|c| c.is_ascii_digit())
+            && rest[end..].starts_with(|c: char| c.is_ascii_digit());
+        if sign || first.is_ascii_digit() {
+            let start = if sign { end } else { 0 };
+            let run = rest[start..]
+                .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+                .map_or(rest.len(), |n| start + n);
             // A sentence's own comma or period is not part of its last figure.
             end = rest[..run].trim_end_matches([',', '.']).len();
         }
         let (token, after) = rest.split_at(end);
+        prev = token.chars().next_back();
         out.push(token);
         rest = after;
     }
     out
+}
+
+/// A token [`tokens`] made of a figure.
+fn is_figure(token: &str) -> bool {
+    token.trim_start_matches(SIGNS).starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// Both texts woven into one. Words pair first; a replaced run of words is then
@@ -232,7 +249,7 @@ fn weave(base: &str, other: &str) -> Vec<Part> {
         if tag == Tag::Replace && cx.len().saturating_mul(cy.len()) <= CHAR_MARK_BUDGET {
             let ops = Matcher::new(&cx, &cy).opcodes();
             // Figures aside: a replaced amount does not make its words a rewrite.
-            let size = |t: &[&str]| t.iter().filter(|t| !t.starts_with(|c: char| c.is_ascii_digit())).count();
+            let size = |t: &[&str]| t.iter().filter(|t| !is_figure(t)).count();
             let kept: usize = ops.iter().filter(|o| o.0 == Tag::Equal).map(|o| size(&cx[o.1..o.2])).sum();
             if kept as f64 >= CHAR_MARK_SHARE * size(&cx).min(size(&cy)).max(1) as f64 {
                 for (tag, i1, i2, j1, j2) in ops {
@@ -577,6 +594,19 @@ fn render_table(doc: &Doc, table: &Table, marks: &ItemMarks, side: usize) -> Str
     }
     // The last row a cell covers, whatever its ROWSPAN claims.
     let last = |c: &Cell| (c.row + c.rowspan.max(1) - 1).min(count).max(c.row);
+    // A one-sided column has no cell of its own when every cell over it also
+    // covers a paired column. The cells over it in unmarked rows then carry its
+    // number too, without its colour, so a step still reaches it.
+    let carried: HashSet<usize> = shown
+        .iter()
+        .flatten()
+        .filter(|r| !own.rows.contains_key(r))
+        .flat_map(|&r| by_row.get(r).into_iter().flatten())
+        .filter(|c| !own.cells.contains_key(&(c.row, c.col)) && span_cols(c).all(|k| own.cols.contains_key(&k)))
+        .flat_map(|c| span_cols(c))
+        .collect();
+    let orphans: BTreeMap<usize, usize> =
+        own.cols.iter().filter(|(c, _)| !carried.contains(c)).map(|(&c, &(d, _))| (c, d)).collect();
     // Cells that reach below the row last drawn.
     let mut open: Vec<&Cell> = Vec::new();
     for (k, r) in shown.iter().enumerate() {
@@ -585,7 +615,7 @@ fn render_table(doc: &Doc, table: &Table, marks: &ItemMarks, side: usize) -> Str
             open.retain(|c| last(c) > r);
             open.extend(cells.iter().filter(|c| last(c) > r));
             let span = |c: &Cell| last(c) - c.row + 1 + gaps[c.row..last(c)].iter().sum::<usize>();
-            render_row(doc, table, own, r, k, cells, &span, &mut out);
+            render_row(doc, table, own, &orphans, r, k, cells, &span, &mut out);
             continue;
         }
         // Columns that a cell from above covers here take no filler.
@@ -603,12 +633,19 @@ fn render_table(doc: &Doc, table: &Table, marks: &ItemMarks, side: usize) -> Str
     out
 }
 
-/// Row `r` (1-based) at aligned position `k`. `span` gives a cell's drawn row span.
+/// The 1-based columns a cell covers.
+fn span_cols(c: &Cell) -> std::ops::Range<usize> {
+    c.col..c.col + c.colspan.max(1)
+}
+
+/// Row `r` (1-based) at aligned position `k`. `span` gives a cell's drawn row span;
+/// `orphans` are one-sided columns, by number, that no cell stands for alone.
 #[allow(clippy::too_many_arguments)] // one caller; a struct would only rename its locals
 fn render_row(
     doc: &Doc,
     table: &Table,
     own: &SideMarks,
+    orphans: &BTreeMap<usize, usize>,
     r: usize,
     k: usize,
     cells: &[&Cell],
@@ -635,15 +672,24 @@ fn render_row(
             let _ = write!(attrs, " rowspan=\"{rowspan}\"");
         }
         let mark = own.cells.get(&(cell.row, cell.col));
+        let mut ds: Vec<usize> = Vec::new();
         if let Some(m) = mark {
-            let _ = write!(attrs, " class=\"{}\" data-d=\"{}\"", m.class, m.d);
+            let _ = write!(attrs, " class=\"{}\"", m.class);
+            ds.push(m.d);
         } else if row.is_none() && !own.cols.is_empty() {
             // A merged cell belongs to one-sided columns only when it covers no other.
-            let cols = (cell.col..cell.col + cell.colspan.max(1)).map(|c| own.cols.get(&c));
+            let cols = span_cols(cell).map(|c| own.cols.get(&c));
             if let Some(cols) = cols.collect::<Option<Vec<_>>>() {
-                let ds: Vec<String> = cols.iter().map(|(d, _)| d.to_string()).collect();
-                let _ = write!(attrs, " class=\"d {}\" data-d=\"{}\"", cols[0].1, ds.join(" "));
+                let _ = write!(attrs, " class=\"d {}\"", cols[0].1);
+                ds.extend(cols.iter().map(|(d, _)| d));
             }
+        }
+        if row.is_none() {
+            ds.extend(orphans.range(span_cols(cell)).map(|(_, &d)| d));
+        }
+        if !ds.is_empty() {
+            let ds: Vec<String> = ds.iter().map(usize::to_string).collect();
+            let _ = write!(attrs, " data-d=\"{}\"", ds.join(" "));
         }
         let mut style = node_css(doc, cell.node);
         let text = own_text(&doc.tree, cell.node);
@@ -898,6 +944,10 @@ mod tests {
         // A figure inside a text changes as a whole, without the sentence's punctuation.
         assert_eq!(other("자본금은 1,500백만원,", "자본금은 1,650백만원,"), "자본금은 <ins>1,650</ins>백만원,");
         assert_eq!(base("매출채권은 60.00%이다.", "매출채권은 58.50%이다."), "매출채권은 <del>60.00</del>%이다.");
+        // A sign goes with its figure, so a figure that only changes sign is marked whole.
+        assert_eq!(base("잔액은 −100백만원입니다.", "잔액은 100백만원입니다."), "잔액은 <del>−100</del>백만원입니다.");
+        assert_eq!(other("잔액은 −100백만원입니다.", "잔액은 100백만원입니다."), "잔액은 <ins>100</ins>백만원입니다.");
+        assert_eq!(tokens("2024-2025, -3."), ["2024", "-", "2025", ",", " ", "-3", "."]);
         // A rewrite marks whole words; inserted words are marked whole.
         assert_eq!(base("가나다", "라마바"), "<del>가나다</del>");
         assert_eq!(other("가 다", "가 나 다"), "가 <ins>나</ins> 다");

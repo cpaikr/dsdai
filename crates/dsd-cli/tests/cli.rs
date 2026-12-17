@@ -2227,3 +2227,38 @@ fn foot_needs_judgment_for_figures_beyond_the_compared_places() {
     assert_eq!(c["status"], "needsJudgment", "not compared at a precision that would hide its digits");
     assert!(c["reason"].as_str().unwrap().contains("31 decimal places"));
 }
+
+#[test]
+fn compare_report_reaches_a_column_only_a_merged_cell_covers() {
+    let w = Work::new("compare-merged-col");
+    let xml = w.contents();
+    // Widen the shareholder table's last column into two in every row, so the new
+    // grid column has no cell of its own.
+    let other_xml = xml
+        .replacen("<COL WIDTH=\"200\"></COL>\r\n</COLGROUP>", "<COL WIDTH=\"100\"></COL>\r\n<COL WIDTH=\"100\"></COL>\r\n</COLGROUP>", 1)
+        .replacen("COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"391\">당기말", "COLSPAN=\"3\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"391\">당기말", 1)
+        .replacen("<TH ACOPYCOL=\"Y\" ADELETECOL=\"Y\" AMOVECOL=\"N\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">지분율(%)", "<TH ACOPYCOL=\"Y\" ADELETECOL=\"Y\" AMOVECOL=\"N\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">지분율(%)", 1)
+        .replacen("<TD ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">60.00%", "<TD ALIGN=\"RIGHT\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">60.00%", 1)
+        .replacen("<TD ALIGN=\"RIGHT\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">40.00%", "<TD ALIGN=\"RIGHT\" COLSPAN=\"2\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">40.00%", 1)
+        .replacen(">60,000<", ">61,000<", 1);
+    let other = w.variant("other.dsd", &other_xml);
+    let r = dsd(["compare", &s(&w.src()), &s(&other)]).ok();
+    assert_eq!(r["items"][0]["columns"], json!([{"kind": "onlyOther", "other": 4, "header": "당기말 / 지분율(%)"}]));
+    let html = w.path("c.html");
+    dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    // Every change has a place to step to; the merged cells over the new column
+    // carry its number without being marked added.
+    let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
+    let changes: Value = serde_json::from_str(&data[..data.find("</script>").unwrap()]).unwrap();
+    let column = changes.as_array().unwrap().iter().position(|c| c["kind"] == "열").unwrap();
+    let targets: Vec<&str> = page.split(" data-d=\"").skip(1).map(|t| &t[..t.find('"').unwrap()]).collect();
+    for n in 0..changes.as_array().unwrap().len() {
+        assert!(targets.iter().any(|t| t.split(' ').any(|d| d == n.to_string())), "change {n} has no target");
+    }
+    let merged = format!(
+        "<td colspan=\"2\" data-d=\"{column}\" style=\"text-align:right;vertical-align:middle;white-space:nowrap;\">60.00%</td>"
+    );
+    assert!(page.contains(&merged), "{page}");
+    assert!(!page.contains("class=\"d added\""), "a cell over a paired column is not marked added");
+}

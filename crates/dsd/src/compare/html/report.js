@@ -15,8 +15,9 @@
   // columns carries them all, and stands for the first.
   function num(e) { return parseInt(e.getAttribute('data-d'), 10); }
   // The changes the view shows, in order, and the current one (a change
-  // number, or -1). `from` is where the next step starts without one.
-  var stops = [], cur = -1, from = 0;
+  // number, or -1). `from` is where the next step starts without one; `gone`
+  // is the current change F hid, whose section a section step leaves.
+  var stops = [], cur = -1, from = 0, gone = -1;
   function shown(n) { return !D[n].fmt || !body.classList.contains('nofmt'); }
 
   // ---- layout: both panes line for line
@@ -44,11 +45,13 @@
   // smaller rather than cut off, down to a size that still reads.
   var PAGE = 640, PADDING = 28;
   function layout() {
-    var fit = Math.min(1, Math.max(0.8, (pb.clientWidth - PADDING) / PAGE));
-    body.style.setProperty('--fit', fit.toFixed(3));
+    var fit = Number(Math.min(1, Math.max(0.8, (pb.clientWidth - PADDING) / PAGE)).toFixed(3));
+    body.style.setProperty('--fit', fit);
     blocks.forEach(function (p) { p[0].style.height = p[1].style.height = ''; });
     pairs.forEach(function (p) { p[0].style.height = p[2]; p[1].style.height = p[3]; });
-    even(pairs, function (e) { return e.offsetHeight; });
+    // Rows sit inside the zoomed page: their drawn height over the zoom is the
+    // height their style sets, fractions kept, so pairs never drift apart.
+    even(pairs, function (e) { return e.getBoundingClientRect().height / fit; });
     even(blocks, function (e) { return e.getBoundingClientRect().height; });
     drawMap();
     if (placed) place(placed);
@@ -182,14 +185,19 @@
     } else k += d;
     select(stops[(k + stops.length) % stops.length], true);
   }
-  // The first change of the next or previous section with one.
+  // The first change of the next or previous section with one. From a change
+  // (the current one, or the one F hid) the step leaves its section; from a
+  // section's heading, the next step enters it.
   function stepSection(d) {
     var starts = stops.filter(function (n, k) { return !k || D[n].sec !== D[stops[k - 1]].sec; });
     if (!starts.length) return;
-    var ref = cur < 0 ? from - 1 : cur, k = -1;
-    starts.forEach(function (n, j) { if (n <= ref) k = j; });
-    if (cur < 0 && d < 0) k++;
-    select(starts[(k + d + starts.length) % starts.length], true);
+    var ref = cur >= 0 ? cur : gone, next, prev = -1;
+    var ahead = ref >= 0 ? function (n) { return D[n].sec > D[ref].sec; } : function (n) { return n >= from; };
+    var behind = ref >= 0 ? function (n) { return D[n].sec < D[ref].sec; } : function (n) { return n < from; };
+    next = starts.findIndex(ahead);
+    starts.forEach(function (n, j) { if (behind(n)) prev = j; });
+    if (d > 0) select(starts[next < 0 ? 0 : next], true);
+    else select(starts[prev < 0 ? starts.length - 1 : prev], true);
   }
   function here(s) {
     links.forEach(function (a) {
@@ -210,7 +218,7 @@
       var h = pb.querySelector('.sec[data-s="' + s + '"]');
       // An unchanged section is not in the changes-only view: leave it.
       if (!h.offsetParent) { only.checked = false; setOnly(); }
-      unpin(); light(-1, 'cur'); cur = -1; counter(); here(s);
+      unpin(); light(-1, 'cur'); cur = gone = -1; counter(); here(s);
       from = D.findIndex(function (d) { return d.sec >= s; });
       if (from < 0) from = D.length;
       pb.scrollTop += h.getBoundingClientRect().top - pb.getBoundingClientRect().top;
@@ -253,7 +261,12 @@
   only.onchange = function () { keep(function () { body.classList.toggle('only', only.checked); }); };
   fmt.onchange = function () {
     body.classList.toggle('nofmt', !fmt.checked);
-    if (cur >= 0 && !shown(cur)) { from = cur; cur = -1; light(-1, 'cur'); unpin(); }
+    if (cur >= 0 && !shown(cur)) { from = gone = cur; cur = -1; light(-1, 'cur'); unpin(); }
+    // A hovered change F hides takes its tooltip with it.
+    if (hovered >= 0 && !shown(hovered)) {
+      hovered = -1; light(-1, 'hov');
+      if (pinned) show(cur, pinned, true); else unpin();
+    }
     tally();
     if (body.classList.contains('only')) keep(function () {}); else drawMap();
   };

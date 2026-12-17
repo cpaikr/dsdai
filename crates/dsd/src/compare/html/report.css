@@ -247,7 +247,8 @@ table.dsd tr.gap td { background: var(--void); border-color: var(--rule); }
 .d.added { --c: var(--added); }
 .d.removed { --c: var(--removed); --on: 10%; }
 .d.moved { --c: var(--moved); --on: 12%; }
-.p.d, .loc.d, .one.d, table.dsd :is(td, th).d, table.dsd tr.d > :is(td, th) { background-color: color-mix(in srgb, var(--c) var(--on), var(--paper)) !important; }
+/* A spelling difference F hides keeps no tint, so the document's own colour shows. */
+.p.d, .loc.d, .one.d, table.dsd :is(td, th).d:not(.f), body:not(.nofmt) table.dsd :is(td, th).d.f, table.dsd tr.d > :is(td, th) { background-color: color-mix(in srgb, var(--c) var(--on), var(--paper)) !important; }
 .one.d table.dsd td { background-color: transparent !important; }
 /* A changed paragraph's own marks say where; its tint only says which. */
 .p.d.changed { --on: 7%; }
@@ -264,20 +265,19 @@ ins { background: color-mix(in srgb, var(--added) 28%, var(--paper)); text-decor
 
 /* With spelling differences hidden, their cells read as unchanged. */
 body.nofmt table.dsd :is(td, th).d.f { outline: 0; cursor: auto; }
-body.nofmt table.dsd td.d.f { background-color: transparent !important; }
-body.nofmt table.dsd th.d.f { background-color: #e9ece7 !important; }
 body.nofmt .d.f :is(ins, del) { background: none; text-decoration: none; font-weight: inherit; }
 
 .d.hov, .p.d.hov, table.dsd :is(td, th).d.hov, table.dsd tr.d.hov > :is(td, th) { --on: 36%; }
-/* The current change: a navy outline that settles into place. */
-:is(.p, .loc, .one).d.cur, table.dsd :is(td, th).d.cur, table.dsd tr.d.cur {
+/* The current change: a navy outline that settles into place. A cell can stand
+   for a column it shares with a paired one, untinted, and is outlined too. */
+:is(.p, .loc, .one).d.cur, table.dsd :is(td, th)[data-d].cur, table.dsd tr.d.cur {
   outline: 3px solid var(--sign);
   outline-offset: -2px;
   animation: arrive 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .p.d.cur { outline-offset: 3px; }
 @keyframes arrive { from { outline-offset: 12px; outline-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .d.cur { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .cur { animation: none !important; } }
 
 body.only :is(.blk.same, .blk.quiet) { display: none; }
 
