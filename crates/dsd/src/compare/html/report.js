@@ -283,9 +283,15 @@
     var k = stops.indexOf(cur);
     pos.textContent = stops.length ? (k < 0 ? '-' : k + 1) + ' / ' + stops.length : '변경 없음';
   }
-  // `chosen` is the element the reader clicked; a step shows the base side's.
+  // `chosen` is the element the reader clicked; a step shows the later side's.
+  // The card reads as the change's result, so it opens on the later
+  // document, unless the reader chose a mark on the earlier one or only
+  // the earlier one has it (as pptdif does).
+  function anchor(n) {
+    return at[n].filter(function (e) { return po.contains(e); })[0] || at[n][0];
+  }
   function select(n, scroll, chosen) {
-    var e = chosen || at[n][0];
+    var e = chosen || anchor(n);
     if (!e) return;
     unspot();
     cur = n;
@@ -293,7 +299,7 @@
     counter();
     if (scroll) {
       still = true;
-      // A moved row or table sits at two heights: the base side is shown.
+      // A moved row or table sits at two heights: the later side is shown.
       var pane = e.closest('.pane'), r = e.getBoundingClientRect(), p = pane.getBoundingClientRect();
       pane.scrollTop += r.top - p.top - pane.clientHeight / 3;
       if (r.left < p.left || r.right > p.left + pane.clientWidth) pane.scrollLeft += r.left - p.left - pane.clientWidth / 3;
