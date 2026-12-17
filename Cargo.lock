@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "dsd"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "crc32fast",
  "encoding_rs",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "dsd-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "calamine",
  "chrono",
