@@ -99,7 +99,7 @@ produces `target/release/dsd`.
 
 These instructions apply to releases from
 [v0.1.0](https://github.com/cpaikr/dsdai/releases/tag/v0.1.0), the first; the latest is
-[v0.1.5](https://github.com/cpaikr/dsdai/releases/tag/v0.1.5).
+[v0.1.6](https://github.com/cpaikr/dsdai/releases/tag/v0.1.6).
 
 Download the archive for your platform, `SHA256SUMS`, and the matching
 installer from the same [GitHub Release](https://github.com/cpaikr/dsdai/releases).
