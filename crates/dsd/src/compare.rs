@@ -301,6 +301,8 @@ struct Num {
     mantissa: i128,
     scale: u32,
     percent: bool,
+    /// Written as a dash: nil, in whatever unit the other side has.
+    nil: bool,
 }
 
 /// A figure as preparers write it: `1,234`, `(1,234)`, `-1,234`, `△1,234`,
@@ -308,7 +310,7 @@ struct Num {
 fn parse_number(text: &str) -> Option<Num> {
     let s = compact(text);
     if s == "-" || s == "－" || s == "−" {
-        return Some(Num { mantissa: 0, scale: 0, percent: false });
+        return Some(Num { mantissa: 0, scale: 0, percent: false, nil: true });
     }
     let (s, percent) = match s.strip_suffix('%') {
         Some(rest) => (rest.to_owned(), true),
@@ -335,7 +337,12 @@ fn parse_number(text: &str) -> Option<Num> {
     }
     let digits = format!("{int}{frac}");
     let mantissa: i128 = if digits.is_empty() { 0 } else { digits.parse().ok()? };
-    Some(Num { mantissa: if neg { -mantissa } else { mantissa }, scale: u32::try_from(frac.len()).ok()?, percent })
+    Some(Num {
+        mantissa: if neg { -mantissa } else { mantissa },
+        scale: u32::try_from(frac.len()).ok()?,
+        percent,
+        nil: false,
+    })
 }
 
 fn rescale(n: Num, scale: u32) -> i128 {
@@ -354,10 +361,11 @@ fn group_thousands(digits: &str) -> String {
 }
 
 /// `other - base` with a sign and thousands separators, or `None` when either is
-/// not a number or when they differ in unit (`12%` and `12`). Nil has any unit.
+/// not a number or when they differ in unit (`12%` and `12`, or `5` and `0%`).
+/// Nil written as a dash has any unit.
 fn delta(base: &str, other: &str) -> Option<String> {
     let (a, b) = (parse_number(base)?, parse_number(other)?);
-    if a.percent != b.percent && a.mantissa != 0 && b.mantissa != 0 {
+    if a.percent != b.percent && !a.nil && !b.nil {
         return None;
     }
     let scale = a.scale.max(b.scale);
@@ -1101,8 +1109,20 @@ pub fn compare(base_file: &str, base: &Doc, other_file: &str, other: &Doc) -> Co
     // Sections follow the base document; an item only the other side has is
     // listed under the base section it falls in, so headings never alternate.
     // A section none of whose items pair (a note the other side adds) is its own.
-    let paired: HashSet<&str> =
-        pairs.iter().filter(|p| p.0.is_some()).filter_map(|p| Some(ub[p.1?].section.as_str())).collect();
+    // Sections are told apart by occurrence, a run of units under one heading,
+    // since numbering restarts and the same heading can open two regions.
+    let occurrence: Vec<usize> = ub
+        .iter()
+        .scan((0, None::<&str>), |(n, last), u| {
+            if last.is_some_and(|l| l != u.section) {
+                *n += 1;
+            }
+            *last = Some(u.section.as_str());
+            Some(*n)
+        })
+        .collect();
+    let paired: HashSet<usize> =
+        pairs.iter().filter(|p| p.0.is_some()).filter_map(|p| Some(occurrence[p.1?])).collect();
     let mut base_section: Option<String> = None;
     for &(i, j) in &pairs {
         let (a, b) = (i.map(|i| &ua[i]), j.map(|j| &ub[j]));
@@ -1112,7 +1132,7 @@ pub fn compare(base_file: &str, base: &Doc, other_file: &str, other: &Doc) -> Co
                 base_section = Some(a.section.clone());
                 a.section.clone()
             }
-            (None, Some(s)) if paired.contains(b.expect("side").section.as_str()) => s.clone(),
+            (None, Some(s)) if paired.contains(&occurrence[j.expect("side")]) => s.clone(),
             (None, _) => b.expect("side").section.clone(),
         };
         let mut item = Item {
@@ -1317,6 +1337,9 @@ mod tests {
         // Different units have no difference; nil takes the other side's.
         assert_eq!(delta("12%", "13"), None);
         assert_eq!(delta("-", "1.5%"), Some("+1.5%p".into()));
+        assert_eq!(delta("5", "0%"), None);
+        assert_eq!(delta("0%", "5"), None);
+        assert_eq!(cell_change("5", "0%"), Some((CellKind::Value, None)));
         assert_eq!(cell_change("1,000", "1000").map(|c| c.0), Some(CellKind::Format));
         assert_eq!(cell_change("-", "").map(|c| c.0), Some(CellKind::Format));
         assert_eq!(cell_change("−", "-").map(|c| c.0), Some(CellKind::Format));
@@ -1334,7 +1357,16 @@ mod tests {
         assert_eq!(r("81", "941"), "+1,061.7%");
         // A small change keeps two significant digits instead of reading as 0.0%.
         assert_eq!(r("1,000,000", "1,000,400"), "+0.040%");
-        for (a, b) in [("-", "100"), ("0", "5"), ("2024", "2025"), ("12%", "13"), ("1,000", "1000"), ("가", "1")] {
+        for (a, b) in [
+            ("-", "100"),
+            ("0", "5"),
+            ("5", "0%"),
+            ("-", "5%"),
+            ("2024", "2025"),
+            ("12%", "13"),
+            ("1,000", "1000"),
+            ("가", "1"),
+        ] {
             assert_eq!(rate(a, b), None, "{a} → {b}");
         }
         assert_eq!(r("2,024", "2,100"), "+3.8%");

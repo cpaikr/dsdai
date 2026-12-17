@@ -1061,6 +1061,18 @@ fn compare_files_an_added_note_under_its_own_heading() {
     let expect = |status: &str| vec![(status.to_owned(), "2. 우발부채".to_owned()); 2];
     assert_eq!(sections(&w.src(), &other), expect("onlyOther"));
     assert_eq!(sections(&other, &w.src()), expect("onlyBase"));
+
+    // Numbering restarts in a new region, so a heading can repeat: the added
+    // note is its own even though the first "1. 일반사항" pairs.
+    let end = "</SECTION-1>\r\n</BODY>";
+    let shared = "<SECTION-1 ACLASS=\"MANDATORY\">\r\n<TITLE ATOC=\"Y\">부록</TITLE>\r\n<P>양쪽에 있는 문단입니다.</P>\r\n</SECTION-1>\r\n";
+    let added = "<SECTION-1 ACLASS=\"MANDATORY\">\r\n<TITLE ATOC=\"Y\">별첨</TITLE>\r\n<P>1. 일반사항</P>\r\n<P>새로 더한 문단입니다.</P>\r\n</SECTION-1>\r\n";
+    let base = w.variant("base2.dsd", &replace_once(&w.contents(), end, &format!("</SECTION-1>\r\n{shared}</BODY>")));
+    let other =
+        w.variant("other2.dsd", &replace_once(&w.contents(), end, &format!("</SECTION-1>\r\n{shared}{added}</BODY>")));
+    let only: Vec<String> =
+        sections(&base, &other).into_iter().filter(|(status, _)| status == "onlyOther").map(|p| p.1).collect();
+    assert_eq!(only, ["별첨", "1. 일반사항", "1. 일반사항"]);
 }
 
 #[test]
