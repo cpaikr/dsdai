@@ -116,10 +116,11 @@ in; a section only OTHER has keeps its own heading.
 JSON and text list only items that differ unless --all; html renders each
 document in its own pane at DART's sizes, aligned item by item and scrolling
 together, rows included, with every change marked in place by status (changed,
-added, removed, moved). The keys j and k step through the changes one by one, with
-Shift from section to section, and a tooltip gives both values, the difference,
-the rate, and the T/R/C place. It has a section index, a change map, a
-changes-only view, and a toggle for \"format\" changes (f). The report is one
+added, removed, moved), each with one number. The keys j and k step through the
+changes one by one, with Shift from section to section, and a card gives both
+values, the difference, the rate, and the T/R/C place. It has a section list, a
+change map, a search of both documents (/), a changes-only view (o), a switch
+for \"format\" changes (f), and a panel that b hides. The report is one
 self-contained file with no external resources; it needs -o.";
 
 const FOOT_AFTER: &str = "Every check is target = Σ sign × term over T/R/C cells. Proposers find
