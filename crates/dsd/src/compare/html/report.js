@@ -334,15 +334,15 @@
     else unpin();
   });
   document.addEventListener('mousemove', function (e) { mx = e.clientX; my = e.clientY; }, { passive: true });
-  // The letter typed, or with a Korean input method on (which reports N as
-  // ㅜ or Process) the key's place on the keyboard.
+  // The letter typed, or with a Korean input method on (which reports J as
+  // ㅓ or Process) the key's place on the keyboard.
   function letter(e) { return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3).toLowerCase() : ''; }
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') { unpin(); return; }
     var k = letter(e), go = e.shiftKey ? stepSection : step;
-    if (k === 'n' || k === 'j') go(1);
-    else if (k === 'p' || k === 'k') go(-1);
+    if (k === 'j') go(1);
+    else if (k === 'k') go(-1);
     else if (k === 'f') { if (!fmt.disabled) fmt.click(); }
     else return;
     e.preventDefault();

@@ -88,7 +88,7 @@ meaning, and tell the user which parts were unverified.
 - For a person, write the side-by-side report:
   `dsd compare BASE OTHER --format html -o compare.html`. It renders each
   document in its own pane at DART's sizes, aligned row by row and scrolling
-  together, and marks every change in place. Tell the reader that `N` and `P`
+  together, and marks every change in place. Tell the reader that `J` and `K`
   step through the changes (with Shift, from section to section), that the
   tooltip gives both values, 차이, 증감률, and the `T3 R5C2` place to quote
   back to you, and that `F` hides 표기 차이 (the `format` changes). It is
