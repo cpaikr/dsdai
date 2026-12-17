@@ -78,15 +78,18 @@ meaning, and tell the user which parts were unverified.
   marked `moved`; a table inside a cell is compared as a table of its own),
   rows by their label (footnote markers and 주식회사/㈜ spellings ignored,
   moved rows detected), and columns by header when the counts differ. Each item is `same`, `changed`, `onlyBase`,
-  or `onlyOther` under the base document's section (note) heading; cell
-  changes are `value` (with `delta` = OTHER − BASE), `text`, or `format` (the
+  or `onlyOther` under the base document's section (note) heading, or under its
+  own when only OTHER has that section; cell
+  changes are `value` (with `delta` = OTHER − BASE, absent when only one
+  side is a percentage, and `rate` over |BASE|, absent for a zero BASE and
+  between two years), `text`, or `format` (the
   same number or label written differently). JSON lists only differences
   unless `--all`.
 - For a person, write the side-by-side report:
   `dsd compare BASE OTHER --format html -o compare.html`. It renders each
-  document in its own pane at DART's sizes, aligned item by item and
-  scrolling together, highlights changed cells and, within text cells and
-  paragraphs, the characters that differ (amounts keep a whole-cell mark and
-  Δ), and has a change map, a section index, next/previous navigation, a
-  changes-only filter, and a panel listing the selected item's changes. It is
+  document in its own pane at DART's sizes, aligned row by row and scrolling
+  together, and marks every change in place. Tell the reader that `N` and `P`
+  step through the changes (with Shift, from section to section), that the
+  tooltip gives both values, 차이, 증감률, and the `T3 R5C2` place to quote
+  back to you, and that `F` hides 표기 차이 (the `format` changes). It is
   one local file; keep it with the documents and do not upload it. Summarize what matters from `--format text`.

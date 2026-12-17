@@ -25,8 +25,11 @@ skills/dart-dsd ──(dsd …; JSON on stdout)──► crates/dsd-cli ──�
   ([edit.rs](crates/dsd/src/edit.rs)), structural row, column, table, and
   paragraph edits ([structure.rs](crates/dsd/src/structure.rs)), block diffs
   ([diff.rs](crates/dsd/src/diff.rs), [difflib.rs](crates/dsd/src/difflib.rs)),
-  content-aligned comparison with its reports
-  ([compare.rs](crates/dsd/src/compare.rs)), and the xlsx export: the
+  content-aligned comparison
+  ([compare.rs](crates/dsd/src/compare.rs)) with its HTML report
+  ([compare/html.rs](crates/dsd/src/compare/html.rs), which draws the
+  comparison and adds no rules of its own; its look and behaviour are in
+  [DESIGN.md](DESIGN.md)), and the xlsx export: the
   workbook model (sheet partition, layout, and the `T#` ↔ cell mapping) in
   [sheets.rs](crates/dsd/src/sheets.rs), cell typing in
   [amount.rs](crates/dsd/src/amount.rs), and serialization with

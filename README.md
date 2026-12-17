@@ -31,8 +31,8 @@ DART Editor stays the authority for layout and filing.
   validation against an installed DART schema), `diff` (one file against its
   edit, by position)
 - **Compare:** `compare` aligns two documents by content, even across forms
-  and reordered tables, and reports table, row, column, cell (with numeric
-  deltas), and wording differences as JSON, text, or a self-contained
+  and reordered tables, and reports table, row, column, cell (with the
+  difference and rate of change of each number), and wording differences as JSON, text, or a self-contained
   side-by-side HTML report
 - **Export:** `xlsx` writes an Excel workbook for reading and footing: an
   index sheet, then one sheet per statement, per note, and per other section,
