@@ -54,7 +54,9 @@ Values live in the stylesheet.
   only while hovered or current.
 - **Card.** Both values, or long texts woven into one with unchanged stretches
   folded; 차이 and 증감률 for numbers; and the place in `dsd` coordinates
-  (`T3 R5C2`), which a reader can quote to an agent.
+  (`T3 R5C2`), which a reader can quote to an agent. Stepping opens it at the
+  later document's mark, since it reads as the change's result; the earlier
+  one's only when the reader clicked there or only it has the change.
 - **Search.** Paragraphs and cells of both documents, unchanged ones too, so a
   figure left behind in the later document shows up; commas in figures and case
   do not matter. It can be limited to changed text, and the changes-only view
