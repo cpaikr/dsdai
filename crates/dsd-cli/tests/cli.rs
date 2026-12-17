@@ -2249,16 +2249,39 @@ fn compare_report_reaches_a_column_only_a_merged_cell_covers() {
     let page = std::fs::read_to_string(&html).unwrap();
     // Every change has a place to step to; the merged cells over the new column
     // carry its number without being marked added.
-    let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
-    let changes: Value = serde_json::from_str(&data[..data.find("</script>").unwrap()]).unwrap();
-    let column = changes.as_array().unwrap().iter().position(|c| c["kind"] == "열").unwrap();
-    let targets: Vec<&str> = page.split(" data-d=\"").skip(1).map(|t| &t[..t.find('"').unwrap()]).collect();
-    for n in 0..changes.as_array().unwrap().len() {
-        assert!(targets.iter().any(|t| t.split(' ').any(|d| d == n.to_string())), "change {n} has no target");
-    }
+    let reachable = |page: &str| -> usize {
+        let data = &page[page.find("id=\"data\">").unwrap() + "id=\"data\">".len()..];
+        let changes: Value = serde_json::from_str(&data[..data.find("</script>").unwrap()]).unwrap();
+        let targets: Vec<&str> = page.split(" data-d=\"").skip(1).map(|t| &t[..t.find('"').unwrap()]).collect();
+        for n in 0..changes.as_array().unwrap().len() {
+            assert!(targets.iter().any(|t| t.split(' ').any(|d| d == n.to_string())), "change {n} has no target");
+        }
+        changes.as_array().unwrap().iter().position(|c| c["kind"] == "열").unwrap()
+    };
+    let column = reachable(&page);
     let merged = format!(
         "<td colspan=\"2\" data-d=\"{column}\" style=\"text-align:right;vertical-align:middle;white-space:nowrap;\">60.00%</td>"
     );
     assert!(page.contains(&merged), "{page}");
     assert!(!page.contains("class=\"d added\""), "a cell over a paired column is not marked added");
+
+    // A column only an added row has a cell in: that cell carries it.
+    let row = "<TR ACOPY=\"Y\" ADELETE=\"Y\" HEIGHT=\"30\">\r\n<TD HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">";
+    let ragged = xml
+        .replacen(
+            "<COL WIDTH=\"200\"></COL>\r\n</COLGROUP>",
+            "<COL WIDTH=\"100\"></COL>\r\n<COL WIDTH=\"100\"></COL>\r\n</COLGROUP>",
+            1,
+        )
+        .replacen(
+            &format!("{row}기타</TD>"),
+            &format!("{row}신규</TD>\r\n<TD>1</TD>\r\n<TD>2%</TD>\r\n<TD>비고</TD>\r\n</TR>\r\n{row}기타</TD>"),
+            1,
+        );
+    let other = w.variant("ragged.dsd", &ragged);
+    let html = w.path("ragged.html");
+    dsd(["compare", &s(&w.src()), &s(&other), "--format", "html", "-o", &s(&html)]).ok();
+    let page = std::fs::read_to_string(&html).unwrap();
+    let column = reachable(&page);
+    assert!(page.contains(&format!("<td data-d=\"{column}\">비고</td>")), "{page}");
 }

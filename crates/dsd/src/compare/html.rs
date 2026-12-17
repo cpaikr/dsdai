@@ -595,18 +595,28 @@ fn render_table(doc: &Doc, table: &Table, marks: &ItemMarks, side: usize) -> Str
     // The last row a cell covers, whatever its ROWSPAN claims.
     let last = |c: &Cell| (c.row + c.rowspan.max(1) - 1).min(count).max(c.row);
     // A one-sided column has no cell of its own when every cell over it also
-    // covers a paired column. The cells over it in unmarked rows then carry its
-    // number too, without its colour, so a step still reaches it.
-    let carried: HashSet<usize> = shown
+    // covers a paired column, or when only rows that are changes themselves have
+    // a cell there. The cells over it in unchanged rows then carry its number
+    // too, without its colour, so a step still reaches it; failing those, the
+    // cells over it in changed rows do.
+    let unmarked: Vec<&Cell> = shown
         .iter()
         .flatten()
         .filter(|r| !own.rows.contains_key(r))
-        .flat_map(|&r| by_row.get(r).into_iter().flatten())
+        .flat_map(|&r| by_row.get(r).into_iter().flatten().copied())
+        .collect();
+    let carried: HashSet<usize> = unmarked
+        .iter()
         .filter(|c| !own.cells.contains_key(&(c.row, c.col)) && span_cols(c).all(|k| own.cols.contains_key(&k)))
         .flat_map(|c| span_cols(c))
         .collect();
-    let orphans: BTreeMap<usize, usize> =
-        own.cols.iter().filter(|(c, _)| !carried.contains(c)).map(|(&c, &(d, _))| (c, d)).collect();
+    let covered: HashSet<usize> = unmarked.iter().flat_map(|c| span_cols(c)).collect();
+    let orphans: BTreeMap<usize, Orphan> = own
+        .cols
+        .iter()
+        .filter(|(c, _)| !carried.contains(c))
+        .map(|(&c, &(d, _))| (c, Orphan { d, in_marked_rows: !covered.contains(&c) }))
+        .collect();
     // Cells that reach below the row last drawn.
     let mut open: Vec<&Cell> = Vec::new();
     for (k, r) in shown.iter().enumerate() {
@@ -633,6 +643,13 @@ fn render_table(doc: &Doc, table: &Table, marks: &ItemMarks, side: usize) -> Str
     out
 }
 
+/// A one-sided column no cell stands for alone, and where its number goes.
+struct Orphan {
+    d: usize,
+    /// No unchanged row has a cell over it, so changed rows' cells carry it.
+    in_marked_rows: bool,
+}
+
 /// The 1-based columns a cell covers.
 fn span_cols(c: &Cell) -> std::ops::Range<usize> {
     c.col..c.col + c.colspan.max(1)
@@ -645,7 +662,7 @@ fn render_row(
     doc: &Doc,
     table: &Table,
     own: &SideMarks,
-    orphans: &BTreeMap<usize, usize>,
+    orphans: &BTreeMap<usize, Orphan>,
     r: usize,
     k: usize,
     cells: &[&Cell],
@@ -684,9 +701,7 @@ fn render_row(
                 ds.extend(cols.iter().map(|(d, _)| d));
             }
         }
-        if row.is_none() {
-            ds.extend(orphans.range(span_cols(cell)).map(|(_, &d)| d));
-        }
+        ds.extend(orphans.range(span_cols(cell)).filter(|(_, o)| row.is_none() != o.in_marked_rows).map(|(_, o)| o.d));
         if !ds.is_empty() {
             let ds: Vec<String> = ds.iter().map(usize::to_string).collect();
             let _ = write!(attrs, " data-d=\"{}\"", ds.join(" "));

@@ -261,14 +261,15 @@
   only.onchange = function () { keep(function () { body.classList.toggle('only', only.checked); }); };
   fmt.onchange = function () {
     body.classList.toggle('nofmt', !fmt.checked);
-    if (cur >= 0 && !shown(cur)) { from = gone = cur; cur = -1; light(-1, 'cur'); unpin(); }
-    // A hovered change F hides takes its tooltip with it.
-    if (hovered >= 0 && !shown(hovered)) {
-      hovered = -1; light(-1, 'hov');
-      if (pinned) show(cur, pinned, true); else unpin();
-    }
+    if (cur >= 0 && !shown(cur)) { from = gone = cur; cur = -1; light(-1, 'cur'); pinned = null; }
+    if (hovered >= 0 && !shown(hovered)) { hovered = -1; light(-1, 'hov'); }
     tally();
     if (body.classList.contains('only')) keep(function () {}); else drawMap();
+    // The tooltip stays with what is still shown: the hovered change, else the
+    // current one.
+    if (hovered >= 0) show(hovered, hoverAt, false);
+    else if (pinned) show(cur, pinned, true);
+    else unpin();
   };
   if (!D.some(function (d) { return d.fmt; })) fmt.disabled = true;
   document.getElementById('next').onclick = function () { step(1); };
@@ -319,14 +320,14 @@
     place(t);
   });
   // A step scrolls the page under a resting pointer; that is not a hover.
-  var hovered = -1, still = false, mx = -1, my = -1;
+  var hovered = -1, hoverAt = null, still = false, mx = -1, my = -1;
   document.addEventListener('mouseover', function (e) {
     if (still && e.clientX === mx && e.clientY === my) return;
     still = false; mx = e.clientX; my = e.clientY;
     if (tip.contains(e.target)) return;
     var t = target(e), n = t ? num(t) : -1;
     if (n === hovered) return;
-    hovered = n;
+    hovered = n; hoverAt = t;
     light(n, 'hov');
     if (n >= 0) show(n, t, false);
     else if (pinned) show(cur, pinned, true);
