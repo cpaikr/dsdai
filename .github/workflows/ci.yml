@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Same-repo PRs authored by the maintainer run automatically; the job gates
-  # below skip everyone else's PRs, and fork PRs also need workflow approval.
+  # Only maintainer runs may publish statuses. Dependency bots get read-only validation.
   # Never pull_request_target: untrusted code must not see a write token.
   pull_request:
 
@@ -39,7 +38,19 @@ jobs:
             -f target_url="$RUN_URL"
 
   validate:
-    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
+    # Bot runs skip the status writer. A failed maintainer prerequisite still blocks validation.
+    if: >-
+      !cancelled() && (
+        (needs.status_pending.result == 'success' &&
+         github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))) ||
+        (needs.status_pending.result == 'skipped' &&
+         github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.actor == github.event.pull_request.user.login &&
+         (github.actor == 'renovate[bot]' || github.actor == 'dependabot[bot]') &&
+         (github.triggering_actor == github.actor || github.triggering_actor == 'sjunepark')
+        )
+      )
     needs: status_pending
     runs-on: ubuntu-24.04
     timeout-minutes: 30
