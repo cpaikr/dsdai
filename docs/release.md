@@ -95,7 +95,8 @@ Every job, including the reusable [`standalone.yml`](../.github/workflows/standa
 jobs, requires both `github.actor` and `github.triggering_actor` to be
 `sjunepark`. [`ci.yml`](../.github/workflows/ci.yml) runs on `pull_request`
 (never `pull_request_target`) only for pull requests authored by `sjunepark`
-from a branch of this repository, and otherwise only by manual dispatch.
+from this repository. It also runs on maintainer pushes to `main` and manual
+dispatches.
 Other authors' pull requests skip every job; set the repository's fork pull
 request policy to require approval for all outside contributors.
 

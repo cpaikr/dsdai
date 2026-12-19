@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   targets:
-    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -30,7 +30,7 @@ jobs:
         run: echo "matrix=$(python3 scripts/release.py matrix)" >> "$GITHUB_OUTPUT"
 
   target:
-    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
     name: Build and certify / ${{ matrix.id }}
     needs: targets
     runs-on: ${{ matrix.runner }}
@@ -82,7 +82,7 @@ jobs:
           retention-days: 14
 
   bundle:
-    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
     needs: target
     runs-on: ubuntu-24.04
     timeout-minutes: 10
