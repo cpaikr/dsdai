@@ -91,14 +91,17 @@ consumer side.
 
 ## Maintainer-controlled Actions
 
-Every job, including the reusable [`standalone.yml`](../.github/workflows/standalone.yml)
-jobs, requires both `github.actor` and `github.triggering_actor` to be
-`sjunepark`. [`ci.yml`](../.github/workflows/ci.yml) runs on `pull_request`
-(never `pull_request_target`) only for pull requests authored by `sjunepark`
-from this repository. It also runs on maintainer pushes to `main` and manual
-dispatches.
-Other authors' pull requests skip every job; set the repository's fork pull
-request policy to require approval for all outside contributors.
+Full CI runs on same-repository maintainer pull requests, maintainer pushes
+to `main` and manual dispatches. Full CI and release jobs require `sjunepark` as both
+the original and rerun actor. Require workflow approval for all outside
+contributors, including returning contributors.
+
+Same-repository PRs authored and triggered by Renovate or Dependabot run
+only read-only repository validation. The original bot or `sjunepark` may
+rerun it. This check cannot publish `ci/validated-source`. When that status
+is required, review the head and workflow changes first, then have the
+maintainer dispatch full CI on the PR branch and verify the status on the
+same SHA. Other contributors' PRs skip all jobs.
 
 CI reports the `ci/validated-source` commit status on the exact source SHA (the
 PR head, not GitHub's merge commit): pending before work starts, success only
