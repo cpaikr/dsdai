@@ -58,7 +58,7 @@
     {
       "id": 10,
       "prompt": "sample.dsd 재무상태표에 제 3 기 비교 열을 하나 더 추가하고, 주주 표에 주주 한 명을 추가해줘.",
-      "hard_because": "Adding a column changes COL widths, the table WIDTH, and every row; the shareholder table has a header ROWSPAN/COLSPAN that must stay consistent.",
+      "hard_because": "Adding a column rescales every COL width inside the unchanged table WIDTH and touches every row; the shareholder table has a header ROWSPAN/COLSPAN that must stay consistent.",
       "expected_output": "Uses copy-col --clear on T3 and copy-row --clear on a T4 body row (or apply), then sets the new header and cells with set-cell; leaves the original untouched; runs check --against with no new cell-width or cell-height warnings and diff or compare showing exactly the added column and row; reports the empty figures for the user to fill."
     },
     {

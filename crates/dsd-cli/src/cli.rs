@@ -210,7 +210,9 @@ const STRUCTURE_AFTER: &str = "\
 Copies join every span they lie inside: copying a row that sits under a
 ROWSPAN grows that cell (ROWSPAN and HEIGHT) instead of duplicating it, and
 copying a column crossed by a COLSPAN widens that cell. Deleting shrinks spans;
-a cell that spans down from a deleted row moves to the next row. Sizes follow
+a cell that spans down from a deleted row moves to the next row. A copied
+column keeps the table's WIDTH: every COL is rescaled in proportion, so the
+grid still fits the page; a deleted column narrows the table. Sizes follow
 DART Editor's arithmetic: cell HEIGHT = spanned TR HEIGHT - 7, cell and table
 WIDTH from the COL widths in the table's own convention.";
 
@@ -443,7 +445,7 @@ find's whitespace-insensitive one, is what --expect must equal.")]
         #[arg(long)]
         force_locked: bool,
     },
-    /// Duplicate a grid column to the right of itself; COL widths and spans follow.
+    /// Duplicate a grid column to the right of itself; the table keeps its width.
     #[command(after_help = STRUCTURE_AFTER)]
     CopyCol {
         file: PathBuf,

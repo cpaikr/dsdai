@@ -76,7 +76,9 @@ skills/dart-dsd ──(dsd …; JSON on stdout)──► crates/dsd-cli ──�
   column: copies join the spans they lie inside, deletions shrink them (a
   spanning cell moves down when its anchor row goes), and `HEIGHT`/`WIDTH`
   follow the size arithmetic in the format reference, including a table's
-  Dart3-era width convention.
+  Dart3-era width convention. A copied column keeps the table's `WIDTH` by
+  rescaling every `COL` in proportion, so a widened grid never runs past the
+  page.
 - **Verified scope.** Rules apply only to elements in `OBSERVED_TAGS` and
   `SCHEMA_EQUIVALENT_TAGS` ([doc.rs](crates/dsd/src/doc.rs)) and the two
   observed schemas. Anything else is shown as found, flagged `unverified-*`,
