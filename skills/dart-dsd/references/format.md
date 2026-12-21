@@ -27,10 +27,19 @@ Small UTF-8 sidecar:
 | `GENERATOR` | `schema` (`dart3.xsd`/`dart4.xsd`) and `editver` (editor version) |
 | `DOCUMENT-HEADER` | `regcik` (corporate code) and `regname`, often empty |
 | `DOCUMENT-INFO` | `docver` (form version), `bsn-id`, `rpt-id`, `doc-id` (form codes), `iscorrection` (`Y` for a correction filing) |
-| `FILE-INFO` | submission bookkeeping, normally empty |
+| `FILE-INFO` | submission bookkeeping, often empty; when filled, `size` is the uncompressed byte length of `contents.xml` and `date` a number of unknown meaning. An ordinary save leaves it empty |
+| `DOC-REF` | `version` and a long hex `value`; written by 5.12x editors, which give `value` a new value on every save (**inferred**: a fingerprint of the content) |
 | `DOCUMENT-IMG-LIST/IMG` | one `filename` per embedded image |
 
-Leave `meta.xml` alone unless images change.
+Unlike `contents.xml`, `meta.xml` may use tab indentation and self-closing
+elements. Leave it alone unless images change: a filled `FILE-INFO size` and a
+`DOC-REF value` go stale once `contents.xml` changes, and DART Editor opened
+such edited files without complaint.
+
+On save, DART Editor rewrites `contents.xml` in its own normal form: it drops
+`ALIGN="LEFT"` and font-size tokens that repeat the paragraph's size, and moves
+line layout. A file saved there therefore differs from a `dsd` output in more
+places than the edit itself.
 
 ## `contents.xml` text conventions
 
