@@ -408,8 +408,32 @@ fn table_width_edits(data: &[u8], doc: &Doc, table: &Table, group: NodeId, w: i6
     out
 }
 
+/// Scale `widths` so they sum to `target`, by largest remainder; `None` when
+/// a column that had width would drop below 1. Zero-width columns stay zero.
+fn rescale(widths: &[i64], target: i64) -> Option<Vec<i64>> {
+    let total: i128 = widths.iter().map(|&w| i128::from(w)).sum();
+    if total == 0 {
+        return Some(widths.to_vec());
+    }
+    let target = i128::from(target);
+    let mut out: Vec<i128> = widths.iter().map(|&w| i128::from(w) * target / total).collect();
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    // Stable: on equal remainders the leftmost column takes the extra unit.
+    order.sort_by_key(|&i| std::cmp::Reverse(i128::from(widths[i]) * target % total));
+    let short = usize::try_from(target - out.iter().sum::<i128>()).ok()?;
+    for &i in order.iter().take(short) {
+        out[i] += 1;
+    }
+    out.into_iter()
+        .zip(widths)
+        .map(|(w, &from)| i64::try_from(w).ok().filter(|&w| w >= 1 || (from == 0 && w == 0)))
+        .collect()
+}
+
 /// Duplicate a grid column to the right of itself. Cells spanning across it
-/// widen (COLSPAN and WIDTH); the table and COLGROUP widths grow.
+/// widen (COLSPAN). The table keeps its WIDTH: every COL is rescaled in
+/// proportion so the grid still fits the width the form or preparer chose,
+/// and each cell WIDTH moves by the change in its spanned columns.
 pub fn copy_col(
     data: &[u8],
     table_no: usize,
@@ -422,7 +446,7 @@ pub fn copy_col(
     let table = verified_table(&doc, table_no)?;
     check_copies(&doc, table, count)?;
     check_col(table, col)?;
-    let Some((group, cols)) = col_nodes(&doc, table) else {
+    let Some((_, cols)) = col_nodes(&doc, table) else {
         return Err(
             Error::refused(format!("T{table_no} has no COLGROUP matching its grid")).with_hint("edit the XML by hand")
         );
@@ -435,42 +459,79 @@ pub fn copy_col(
     let conv = width_convention(&doc, table);
     let w = table.cols[col - 1];
     let k = i64::try_from(count).unwrap_or(i64::MAX);
+
+    // The grown grid, rescaled to keep the table's width: the COL sum stays
+    // for Dart4 tables; Dart3-era tables also pay 9 per column inside it.
+    let mut grown = table.cols.clone();
+    grown.splice(col..col, std::iter::repeat_n(w, count));
+    let old_sum: i64 = table.cols.iter().sum();
+    let target = if conv == WidthConvention::Legacy { old_sum - 9 * k } else { old_sum };
+    let Some(widths) = rescale(&grown, target) else {
+        return Err(Error::refused(format!("T{table_no} is too narrow to hold {count} more column(s)"))
+            .with_hint("widen the table in DART Editor first, or edit the XML by hand"));
+    };
+    // Grid position of original column j (0-based) after the copies.
+    let moved = |j: usize| if j < col { j } else { j + count };
+    let span_sum = |from: usize, len: usize| widths[from..from + len].iter().sum::<i64>();
+    let old_span = |c: &Cell| table.cols[c.col - 1..c.col - 1 + c.colspan].iter().sum::<i64>();
+
     let mut edits: Vec<Splice> = Vec::new();
     let mut kept_all = Vec::new();
     let mut widened = Vec::new();
-    for c in &covering {
+    for c in &table.cells {
         let n = tree.node(c.node);
-        if c.colspan == 1 {
-            let mut bytes = data[n.start..n.end].to_vec();
-            if clear {
-                let (cleared, kept) = clear_cells(&bytes)?;
-                bytes = cleared;
-                kept_all.extend(kept.into_iter().map(|s| format!("{} {s}", span_label(c))));
-            }
+        let crosses = c.col <= col && col < c.col + c.colspan;
+        let first = moved(c.col - 1);
+        if crosses && c.colspan > 1 {
+            let delta = span_sum(first, c.colspan + count) - old_span(c)
+                + if conv == WidthConvention::Legacy { 9 * k } else { 0 };
+            let tag = with_span(start_tag(data, &doc, c.node), "COLSPAN", c.colspan + count);
+            edits.push((n.start, n.open_end, with_size(&tag, &doc, c.node, "WIDTH", delta)));
+            widened.push(format!("{} COLSPAN {} -> {}", span_label(c), c.colspan, c.colspan + count));
+            continue;
+        }
+        let tag = start_tag(data, &doc, c.node);
+        let delta = span_sum(first, c.colspan) - old_span(c);
+        edits.push((n.start, n.open_end, with_size(tag, &doc, c.node, "WIDTH", delta)));
+        if crosses {
             let gap = gap_before(&doc, c.node);
             let mut insertion = Vec::new();
-            for _ in 0..count {
+            for copy in 0..count {
+                let resized = with_size(tag, &doc, c.node, "WIDTH", widths[col + copy] - w);
+                let mut bytes = [&resized[..], &data[n.open_end..n.end]].concat();
+                if clear {
+                    let (cleared, kept) = clear_cells(&bytes)?;
+                    bytes = cleared;
+                    if copy == 0 {
+                        kept_all.extend(kept.into_iter().map(|s| format!("{} {s}", span_label(c))));
+                    }
+                }
                 insertion.extend_from_slice(&gap);
                 insertion.extend_from_slice(&bytes);
             }
             edits.push((n.end, n.end, insertion));
-        } else {
-            let tag = with_span(start_tag(data, &doc, c.node), "COLSPAN", c.colspan + count);
-            let tag = with_size(&tag, &doc, c.node, "WIDTH", conv.per_column(w) * k);
-            edits.push((n.start, n.open_end, tag));
-            widened.push(format!("{} COLSPAN {} -> {}", span_label(c), c.colspan, c.colspan + count));
         }
     }
-    let coln = tree.node(cols[col - 1]);
-    let col_bytes = &data[coln.start..coln.end];
-    let gap = gap_before(&doc, cols[col - 1]);
-    let mut insertion = Vec::new();
-    for _ in 0..count {
-        insertion.extend_from_slice(&gap);
-        insertion.extend_from_slice(col_bytes);
+    for (j, &node) in cols.iter().enumerate() {
+        let coln = tree.node(node);
+        let tag = start_tag(data, &doc, node);
+        // A COL without a WIDTH keeps none (its width counts as 0).
+        let sized = |w: i64| {
+            if doc.attr(node, "WIDTH").is_some() { set_attr_in_tag(tag, "WIDTH", &w.to_string()) } else { tag.to_vec() }
+        };
+        edits.push((coln.start, coln.open_end, sized(widths[moved(j)])));
+        if j == col - 1 {
+            let gap = gap_before(&doc, node);
+            let body = &data[coln.open_end..coln.end];
+            let mut insertion = Vec::new();
+            for copy in 0..count {
+                insertion.extend_from_slice(&gap);
+                insertion.extend_from_slice(&sized(widths[col + copy]));
+                insertion.extend_from_slice(body);
+            }
+            edits.push((coln.end, coln.end, insertion));
+        }
     }
-    edits.push((coln.end, coln.end, insertion));
-    edits.extend(table_width_edits(data, &doc, table, group, w, k));
     let out = replace_ranges(data, edits)?;
     let note = if clear { cleared_note(&kept_all) } else { String::new() };
     let mut change = Change::new(
@@ -479,6 +540,9 @@ pub fn copy_col(
     );
     if !widened.is_empty() {
         change.notes.push(format!("T{table_no}: spanning cells widened ({})", widened.join(", ")));
+    }
+    if widths != grown {
+        change.notes.push(format!("T{table_no}: COL widths rescaled to keep the table's WIDTH"));
     }
     if conv == WidthConvention::Legacy {
         change.notes.push(format!("T{table_no}: sizes follow the table's Dart3-era WIDTH convention"));

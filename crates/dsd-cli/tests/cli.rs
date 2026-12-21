@@ -706,24 +706,64 @@ fn deleting_a_span_anchor_row_moves_the_cell_down() {
 fn columns_copy_and_delete_with_widths_and_spans() {
     let w = Work::new("cols");
     let (a, b) = (w.path("a.dsd"), w.path("b.dsd"));
-    dsd(["copy-col", &s(&w.src()), "--table", "3", "--col", "2", "--clear", "-o", &s(&a)]).ok();
+    // The table keeps its 626 width: COLs rescale in proportion, largest
+    // remainder first, and cell WIDTHs follow (sum(COL) - 9).
+    let r = dsd(["copy-col", &s(&w.src()), "--table", "3", "--col", "2", "--clear", "-o", &s(&a)]).ok();
+    assert!(r["changes"][0]["notes"].to_string().contains("rescaled to keep the table's WIDTH"));
     let t = &dsd(["table", &s(&a), "3"]).ok()["tables"][0];
-    assert_eq!(t["colWidths"], json!([256, 185, 185, 185]));
+    assert_eq!(t["colWidths"], json!([197, 143, 143, 143]));
     assert_eq!(
         (t["rows"][2]["cells"][1]["text"].as_str(), t["rows"][2]["cells"][2]["text"].as_str()),
         (Some("1,500,000"), Some(""))
     );
-    assert!(contents_of(&a).contains("<TABLE ACLASS=\"NORMAL\" AFIXTABLE=\"N\" BORDER=\"1\" WIDTH=\"811\">"));
+    let text = contents_of(&a);
+    assert!(text.contains("<TABLE ACLASS=\"NORMAL\" AFIXTABLE=\"N\" BORDER=\"1\" WIDTH=\"626\">"));
+    assert!(text.contains("HEIGHT=\"23\" WIDTH=\"188\">과      목</TH>"));
+    assert!(text.contains("HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"134\">1,500,000</TD>"));
     checks_clean(&a, &w.src());
     dsd(["delete-col", &s(&a), "--table", "3", "--col", "3", "-o", &s(&b)]).ok();
-    assert_eq!(contents_of(&b), w.contents());
+    assert_eq!(dsd(["table", &s(&b), "3"]).ok()["tables"][0]["colWidths"], json!([197, 143, 143]));
+    checks_clean(&b, &w.src());
 
-    // A COLSPAN crossing the column widens, keeping WIDTH = sum(COL) - 9.
+    // A COLSPAN crossing the column widens, keeping WIDTH = sum(COL) - 9
+    // inside the unchanged 600 table width.
     let c = w.path("c.dsd");
     let r = dsd(["copy-col", &s(&w.src()), "--table", "4", "--col", "2", "-o", &s(&c)]).ok();
     assert!(r["changes"][0]["notes"][0].as_str().unwrap().contains("COLSPAN 2 -> 3"));
-    assert!(contents_of(&c).contains("COLSPAN=\"3\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"591\">당기말</TH>"));
+    let text = contents_of(&c);
+    assert!(text.contains("COLSPAN=\"3\" HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"441\">당기말</TH>"));
+    assert!(text.contains("ROWSPAN=\"2\" VALIGN=\"MIDDLE\" WIDTH=\"141\">주주명</TH>"));
+    assert_eq!(dsd(["table", &s(&c), "4"]).ok()["tables"][0]["colWidths"], json!([150, 150, 150, 150]));
     checks_clean(&c, &w.src());
+
+    // A Dart3-era table (cell WIDTH = sum(COL) + 9 x COLSPAN, TABLE WIDTH =
+    // sum(COL) + 9 per column) keeps its TABLE WIDTH too: the COLs give up
+    // the 9 the new column costs.
+    let legacy_text = {
+        let text = w.contents();
+        let start = text.find("<TABLE ACLASS=\"NORMAL\" AFIXTABLE=\"N\" BORDER=\"1\" WIDTH=\"626\">").unwrap();
+        let end = start + text[start..].find("</TABLE>").unwrap();
+        let t3 = text[start..end]
+            .replace("WIDTH=\"626\"", "WIDTH=\"653\"")
+            .replace("WIDTH=\"247\"", "WIDTH=\"265\"")
+            .replace("WIDTH=\"176\"", "WIDTH=\"194\"");
+        format!("{}{t3}{}", &text[..start], &text[end..])
+    };
+    let legacy = w.variant("legacy.dsd", &legacy_text);
+    let l = w.path("l.dsd");
+    let r = dsd(["copy-col", &s(&legacy), "--table", "3", "--col", "2", "-o", &s(&l)]).ok();
+    assert!(r["changes"][0]["notes"].to_string().contains("Dart3-era"));
+    assert_eq!(dsd(["table", &s(&l), "3"]).ok()["tables"][0]["colWidths"], json!([195, 141, 141, 140]));
+    let text = contents_of(&l);
+    assert!(text.contains("BORDER=\"1\" WIDTH=\"653\">"));
+    assert!(text.contains("HEIGHT=\"23\" WIDTH=\"204\">과      목</TH>"));
+    assert!(text.contains("HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"149\">1,200,000</TD>"));
+    checks_clean(&l, &legacy);
+    // More columns than the width has units cannot keep it.
+    let run =
+        dsd(["copy-col", &s(&w.src()), "--table", "4", "--col", "2", "--count", "600", "-o", &s(&w.path("n.dsd"))]);
+    run.fails("edit_refused");
+    assert!(run.error_text().contains("too narrow"));
     let d = w.path("d.dsd");
     dsd(["delete-col", &s(&w.src()), "--table", "4", "--col", "3", "-o", &s(&d)]).ok();
     assert!(contents_of(&d).contains("HEIGHT=\"23\" VALIGN=\"MIDDLE\" WIDTH=\"191\">당기말</TH>"));
