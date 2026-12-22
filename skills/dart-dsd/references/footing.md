@@ -29,15 +29,20 @@ cell outside its table makes the check `needsJudgment`, with a `reason`.
    - `checks`: proposed checks, each `pass`, `fail`, or `needsJudgment`;
    - `unresolved`: totals the labels imply that no structure explains,
      each with its closest candidate already evaluated;
-   - `candidates`: statement amounts found in a named note for one period
-     only;
-   - `uncovered`: totals with nothing to sum, and statement amounts their
-     notes do not show.
+   - `candidates`: statement amounts to judge one by one. `pass`: a named
+     note holds this amount, but not both periods'. `fail`: the note shows
+     another figure under the line's name, and `difference` says how far off;
+   - `uncovered`: totals with nothing to sum, and statement amounts with no
+     such figure in their notes;
+   - `noteRefs`: every note each statement line names, with a `status` and
+     the note cells that show its amounts;
+   - `uncited`: notes that show a line which does not name them.
 
    The `rule` of each check says which proposer stated it (`dsd foot --help`
    lists them).
 2. **Review** what is not a clean pass, in this order: `fail`, `unresolved`,
-   `needsJudgment`, `candidates`, `uncovered`. Inspect the table with
+   `needsJudgment`, `candidates` (`fail` first), `uncovered`, `noteRefs`
+   that are not `found`, `uncited`. Inspect the table with
    `dsd table FILE N --format text`, looking at the target row and the term
    ranges. For each one, decide:
    - **A true difference:** the structure is right and the figures disagree.
@@ -49,6 +54,21 @@ cell outside its table makes the check `needsJudgment`, with a `reason`.
      Dismiss it with a reason.
    - **A missing relation:** an uncovered total, or a cross-reference the
      CLI did not see. Add a check.
+   For a statement amount or a named note that does not match, read the note
+   and say which it is:
+   - **A difference:** the note shows the same item with another amount.
+     State it as a check, so it is reported as a failure.
+   - **A part or a sum:** the note breaks the line down, or covers several
+     lines. State the relation as a check when the cells allow it.
+   - **A description:** pledges, commitments, or policies without the
+     amount. Nothing to check; say so.
+   - **A wrong or missing reference:** `missing` (first confirm that the
+     note is not there under an unusual heading; when most are missing, the
+     file holds no notes), or an `uncited` note the line should name.
+
+   `notCompared` means the line shows no amount in a column whose period the
+   CLI can tell (as in an equity statement), or the note's unit does not
+   compare with the statement's. When the cells allow it, add a check.
 3. **Write a checks file** holding only your decisions:
 
    ```json
@@ -89,6 +109,9 @@ cell outside its table makes the check `needsJudgment`, with a `reason`.
      table (checks down a column) or beside it (checks across a row). It
      shows ✓ at 0 and red beyond its allowance.
    - **`검증` sheet:** lists every check, including those between tables.
+   - **`미결` sheet:** lists the open items: unresolved totals and
+     candidates with live differences, uncovered amounts, note references to
+     confirm, and entries that did not apply.
    - **`총괄표`:** counts each sheet's checks by formula, so the counts
      follow corrections typed into the workbook.
 
@@ -102,6 +125,8 @@ cell outside its table makes the check `needsJudgment`, with a `reason`.
 - **Kept checks:** tolerances you stated, and replacements whose structure
   differs from the proposal, each with its note.
 - **Removed checks:** dismissals with their reasons.
+- **Note references:** wrong, missing, or left-out note numbers, and lines
+  whose note only describes them.
 - **Open items:** what is still `needsJudgment`, `unresolved`, a candidate,
   or uncovered, and why.
 - **Counts:** checks passed and failed.

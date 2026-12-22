@@ -280,6 +280,60 @@ pub struct Uncovered {
     pub cell: CellRef,
 }
 
+/// A cell's place, without its labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct CellPos {
+    pub table: usize,
+    pub row: usize,
+    pub col: usize,
+}
+
+/// What a note shows of a statement line's amounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteRefStatus {
+    /// Every amount the line shows, each in a cell of its own.
+    Found,
+    /// One of the line's two amounts.
+    Partial,
+    /// None of them.
+    NotFound,
+    /// The line has no amount in a column whose period is known, or no table
+    /// of the note is in a unit that compares with the statement's.
+    NotCompared,
+    /// The note holds no table.
+    NoTables,
+    /// The document has no note with this number.
+    Missing,
+}
+
+/// A statement line's amount and the note cell that holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteAmount {
+    /// The amount's column in the statement.
+    pub col: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found: Option<CellPos>,
+}
+
+/// A statement line and one note: one it names, or one that shows it unnamed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteRef {
+    pub table: usize,
+    pub row: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_label: Option<String>,
+    /// The statement's section.
+    pub section: String,
+    pub note: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_title: Option<String>,
+    pub status: NoteRefStatus,
+    pub amounts: Vec<NoteAmount>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportCounts {
@@ -289,6 +343,10 @@ pub struct ReportCounts {
     pub unresolved: usize,
     pub candidates: usize,
     pub uncovered: usize,
+    pub note_refs: usize,
+    /// Of `note_refs`, those naming a note the document does not have.
+    pub missing_notes: usize,
+    pub uncited: usize,
     pub dismissed: usize,
     pub moved: usize,
     pub stale: usize,
@@ -296,15 +354,20 @@ pub struct ReportCounts {
 
 /// Proposed and agent checks with their results, the totals no structure
 /// explains (each with its closest candidate, evaluated), statement amounts
-/// found in their notes for one period (candidates, evaluated), what nothing
-/// could cover, and how a checks file applied: proposals it dismissed, and
-/// entries whose labels moved or are gone, which do not apply.
+/// their notes hold for one period or show differently (candidates,
+/// evaluated), what nothing could cover, every note a statement line names,
+/// notes that show a line which does not name them, and how a checks file
+/// applied: proposals it dismissed, and entries whose labels moved or are
+/// gone, which do not apply.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Report {
     pub checks: Vec<CheckResult>,
     pub unresolved: Vec<CheckResult>,
     pub candidates: Vec<CheckResult>,
     pub uncovered: Vec<Uncovered>,
+    pub note_refs: Vec<NoteRef>,
+    pub uncited: Vec<NoteRef>,
     pub dismissed: Vec<Dismissed>,
     pub moved: Vec<Unapplied>,
     pub stale: Vec<Unapplied>,
@@ -339,6 +402,9 @@ pub fn foot_with(doc: &Doc, file: &ChecksFile) -> Report {
         unresolved: unresolved.len(),
         candidates: candidates.len(),
         uncovered: uncovered.len(),
+        note_refs: proposals.note_refs.len(),
+        missing_notes: proposals.note_refs.iter().filter(|r| r.status == NoteRefStatus::Missing).count(),
+        uncited: proposals.uncited.len(),
         dismissed: applied.dismissed.len(),
         moved: applied.moved.len(),
         stale: applied.stale.len(),
@@ -348,6 +414,8 @@ pub fn foot_with(doc: &Doc, file: &ChecksFile) -> Report {
         unresolved,
         candidates,
         uncovered,
+        note_refs: proposals.note_refs,
+        uncited: proposals.uncited,
         dismissed: applied.dismissed,
         moved: applied.moved,
         stale: applied.stale,

@@ -65,7 +65,7 @@
       "id": 11,
       "prompt": "이 감사보고서.dsd 재무제표와 주석 합계가 맞는지 검증(footing)해 주고, 확인용 엑셀도 만들어 줘.",
       "hard_because": "Hundreds of totals must be checked without the agent doing arithmetic; proposals include wrong structures and true differences that must be told apart, and unresolved totals need judgment from the tables.",
-      "expected_output": "Runs dsd foot, reviews failed, unresolved, needsJudgment, candidate, and uncovered items by inspecting the tables with dsd table, writes a checks file holding only replacements, additions with notes, and dismissals with reasons (targets copied from the result), reruns with --checks until every remaining failure is a true difference, writes the workbook with -o, and reports each true difference with T#R#C#, labels, actual, expected, difference, and unit, plus stated tolerances, dismissals, and open items. Computes no figures itself, changes no figures, and keeps the checks file and workbook beside the document."
+      "expected_output": "Runs dsd foot, reviews failed, unresolved, needsJudgment, candidate, uncovered, note-reference, and uncited items by inspecting the tables with dsd table, writes a checks file holding only replacements, additions with notes, and dismissals with reasons (targets copied from the result), reruns with --checks until every remaining failure is a true difference, writes the workbook with -o, and reports each true difference with T#R#C#, labels, actual, expected, difference, and unit, plus stated tolerances, dismissals, and open items. Computes no figures itself, changes no figures, and keeps the checks file and workbook beside the document."
     }
   ]
 }
