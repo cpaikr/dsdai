@@ -574,7 +574,8 @@ def publish(repository: str, tag: str, sha: str, bundle: Path, gh: Gh = system_g
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("matrix", help="GitHub Actions matrix of the release targets")
+    p = sub.add_parser("matrix", help="GitHub Actions matrix of the release targets")
+    p.add_argument("--os", choices=sorted({t["os"] for t in TARGETS}), help="only this platform's targets")
     p = sub.add_parser("version", help="print the Cargo version; with --tag, require agreement")
     p.add_argument("--tag")
     p = sub.add_parser("build", help="build and pack one target")
@@ -601,7 +602,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "matrix":
-            print(json.dumps({"include": [{k: t[k] for k in ("id", "os", "runner", "rustTarget")} for t in TARGETS]}))
+            targets = [t for t in TARGETS if args.os in (None, t["os"])]
+            print(json.dumps({"include": [{k: t[k] for k in ("id", "os", "runner", "rustTarget")} for t in targets]}))
         elif args.command == "version":
             version = workspace_version()
             if args.tag is not None:

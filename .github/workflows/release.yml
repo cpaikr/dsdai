@@ -19,7 +19,7 @@ concurrency:
 jobs:
   metadata:
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     outputs:
       source_tag: ${{ steps.source.outputs.source_tag }}
@@ -137,11 +137,12 @@ jobs:
     uses: ./.github/workflows/standalone.yml
     with:
       source_sha: ${{ needs.metadata.outputs.source_sha }}
+      all_targets: true
 
   github_release:
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && needs.metadata.outputs.source_tag != ''
     needs: [metadata, standalone]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
       contents: write

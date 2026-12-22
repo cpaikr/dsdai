@@ -161,6 +161,10 @@ class InventoryTests(unittest.TestCase):
         with unittest.mock.patch("sys.stdout", out):
             self.assertEqual(release.main(["matrix"]), 0)
         self.assertEqual([e["id"] for e in json.loads(out.getvalue())["include"]], [t["id"] for t in release.TARGETS])
+        out = io.StringIO()
+        with unittest.mock.patch("sys.stdout", out):
+            self.assertEqual(release.main(["matrix", "--os", "linux"]), 0)
+        self.assertEqual([e["id"] for e in json.loads(out.getvalue())["include"]], ["linux-x64-gnu", "linux-arm64-gnu"])
         rendered = release.render_installers("1.2.3")
         self.assertIn("  Linux:aarch64|Linux:arm64) target=linux-arm64-gnu ;;", rendered["install.sh"])
         self.assertIn("  Darwin:arm64) target=darwin-arm64 ;;", rendered["install.sh"])

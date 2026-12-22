@@ -20,7 +20,7 @@ concurrency:
 jobs:
   status_pending:
     if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
       statuses: write
@@ -34,7 +34,7 @@ jobs:
         run: |
           gh api --silent --method POST "repos/$GH_REPO/statuses/$SOURCE_SHA" \
             -f context=ci/validated-source -f state=pending \
-            -f description='CI validation and native target certification are running.' \
+            -f description='CI validation and Linux target certification are running.' \
             -f target_url="$RUN_URL"
 
   validate:
@@ -52,7 +52,7 @@ jobs:
         )
       )
     needs: status_pending
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: 1.88.0
@@ -75,11 +75,12 @@ jobs:
     uses: ./.github/workflows/standalone.yml
     with:
       source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      all_targets: false
 
   status_complete:
     if: always() && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
     needs: [status_pending, validate, standalone]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
       statuses: write
@@ -107,6 +108,6 @@ jobs:
           fi
           gh api --silent --method POST "repos/$GH_REPO/statuses/$SOURCE_SHA" \
             -f context=ci/validated-source -f state="$state" \
-            -f description='CI validation and native target certification completed.' \
+            -f description='CI validation and Linux target certification completed.' \
             -f target_url="$RUN_URL"
           test "$state" = success
