@@ -41,6 +41,9 @@ const LICENSE_ENTRY: &str = "LICENSE.md";
 const METADATA_TIMEOUT: Duration = Duration::from_secs(15);
 const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(300);
 const STAGED_VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a rename waits for another program to release the file.
+#[cfg(windows)]
+const LOCKED_FILE_TIMEOUT: Duration = Duration::from_secs(3);
 const REINSTALL_HINT: &str = "Reinstall with the release installer as described in the README; it records the receipt that dsd upgrade requires.";
 
 /// Runs `dsd upgrade`, returning its result or failure.
@@ -521,17 +524,23 @@ impl Installation {
     /// Publishes the executable before the receipt, restoring both on failure.
     fn publish(&self, staged: &Path, staged_receipt: &Path) -> Result<(), UpgradeError> {
         let backup = self.directory.join(format!(".dsd-old-{}{EXE_SUFFIX}", std::process::id()));
-        set_aside(&self.executable, &backup).map_err(|_| {
-            upgrade_failed("Could not preserve the installed executable; the installation was not changed.")
+        set_aside(&self.executable, &backup).map_err(|error| {
+            upgrade_failed(format!(
+                "Could not preserve the installed executable: {error}; the installation was not changed."
+            ))
+            .hint("Close programs that may be using the dsd executable, then retry.")
         })?;
-        if fs::rename(staged, &self.executable).is_err() {
-            return Err(self.restore(&backup, false, "Could not move the new executable into place"));
+        if let Err(error) = rename(staged, &self.executable) {
+            let cause = format!("Could not move the new executable into place: {error}");
+            return Err(self.restore(&backup, false, &cause));
         }
-        if fs::rename(staged_receipt, &self.receipt_path).is_err() {
-            return Err(self.restore(&backup, false, "Could not move the new installation receipt into place"));
+        if let Err(error) = rename(staged_receipt, &self.receipt_path) {
+            let cause = format!("Could not move the new installation receipt into place: {error}");
+            return Err(self.restore(&backup, false, &cause));
         }
-        if sync_directory(&self.directory).is_err() {
-            return Err(self.restore(&backup, true, "Could not make the replacement durable"));
+        if let Err(error) = sync_directory(&self.directory) {
+            let cause = format!("Could not make the replacement durable: {error}");
+            return Err(self.restore(&backup, true, &cause));
         }
         // Windows cannot delete the running image until this process exits; a
         // later upgrade removes it.
@@ -540,7 +549,7 @@ impl Installation {
     }
 
     fn restore(&self, backup: &Path, receipt_replaced: bool, cause: &str) -> UpgradeError {
-        let executable_restored = fs::rename(backup, &self.executable).is_ok();
+        let executable_restored = rename(backup, &self.executable).is_ok();
         // Renaming a hard link over another link to the same file succeeds without
         // removing it, so clear a backup that is still present.
         if executable_restored {
@@ -574,7 +583,7 @@ impl Installation {
     fn restore_receipt(&self) -> std::io::Result<()> {
         let temporary = self.directory.join(format!(".dsd-receipt-old-{}.json", std::process::id()));
         write_new(&temporary, &self.receipt_bytes, false)?;
-        fs::rename(&temporary, &self.receipt_path).inspect_err(|_| {
+        rename(&temporary, &self.receipt_path).inspect_err(|_| {
             let _ = fs::remove_file(&temporary);
         })
     }
@@ -720,7 +729,38 @@ fn set_aside(executable: &Path, backup: &Path) -> std::io::Result<()> {
 fn set_aside(executable: &Path, backup: &Path) -> std::io::Result<()> {
     // Windows cannot replace a running image in place, but it can rename it
     // within the same volume.
-    fs::rename(executable, backup)
+    rename(executable, backup)
+}
+
+#[cfg(not(windows))]
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
+}
+
+/// Renames a file, waiting out a brief lock.
+///
+/// Antivirus scanners and indexers open new executables without sharing
+/// deletion, which blocks a rename until they finish. A lasting denial, such as
+/// missing permission, is indistinguishable and is reported after the wait.
+#[cfg(windows)]
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    let deadline = Instant::now() + LOCKED_FILE_TIMEOUT;
+    loop {
+        match fs::rename(from, to) {
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+                ) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Makes renames in `directory` durable; Windows offers no directory flush.
@@ -919,6 +959,51 @@ mod tests {
         let error = installed.publish(&staged, &directory.join("missing-receipt")).unwrap_err();
         assert_eq!(error.code, "upgrade_failed", "{error:?}");
         assert_eq!(fs::read(&installed.executable).unwrap(), b"old executable");
+        Installation::at(installed.executable.clone(), version("0.1.4"), "linux-x64-gnu").unwrap();
+        assert_eq!(entries(&directory), [RECEIPT_FILE, EXECUTABLE]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Opens `path` as a scanner does: readable by others, but not renamable.
+    #[cfg(windows)]
+    fn hold_without_delete_sharing(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        File::options().read(true).share_mode(FILE_SHARE_READ).open(path).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn publication_waits_for_a_briefly_locked_executable() {
+        let directory = temporary_directory();
+        let installed = installation(&directory, "0.1.4");
+        let (staged, staged_receipt) = (directory.join("staged"), directory.join("staged-receipt"));
+        fs::write(&staged, b"new executable").unwrap();
+        fs::write(&staged_receipt, b"new receipt").unwrap();
+        let held = hold_without_delete_sharing(&installed.executable);
+        assert!(fs::rename(&installed.executable, directory.join("probe")).is_err(), "the lock blocks a rename");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        installed.publish(&staged, &staged_receipt).unwrap();
+        release.join().unwrap();
+        assert_eq!(fs::read(&installed.executable).unwrap(), b"new executable");
+        assert_eq!(entries(&directory), [RECEIPT_FILE, EXECUTABLE]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_lasting_lock_is_reported_and_changes_nothing() {
+        let directory = temporary_directory();
+        let installed = installation(&directory, "0.1.4");
+        let held = hold_without_delete_sharing(&installed.executable);
+        let error = installed.publish(&directory.join("staged"), &directory.join("staged-receipt")).unwrap_err();
+        drop(held);
+        assert_eq!(error.code, "upgrade_failed", "{error:?}");
+        assert!(error.message.contains("os error 32"), "{error:?}");
+        assert!(error.hint.is_some(), "{error:?}");
         Installation::at(installed.executable.clone(), version("0.1.4"), "linux-x64-gnu").unwrap();
         assert_eq!(entries(&directory), [RECEIPT_FILE, EXECUTABLE]);
         fs::remove_dir_all(directory).unwrap();

@@ -261,7 +261,8 @@ previous installation is restored, or the JSON error's `hint` names the
 remaining recovery step. Both commands print one JSON envelope; in a terminal
 they also write progress stages to stderr. `DSD_NO_UPDATE_CHECK` does not
 disable an explicit upgrade. One upgrade runs per installation at a time,
-holding `.dsd-upgrade.lock` beside the executable. On Windows the replaced
+holding `.dsd-upgrade.lock` beside the executable. On Windows each file move
+waits up to three seconds for a file another program has locked. The replaced
 executable remains as `.dsd-old-<pid>.exe` until a later upgrade removes it;
 if an upgrade is killed mid-replacement and `dsd.exe` is missing, rename that
 file back to `dsd.exe` or reinstall.
