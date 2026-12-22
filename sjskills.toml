@@ -1,6 +1,41 @@
 version = 1
-profiles = ["dev", "rust"]
+profiles = ["rust"]
+
+# Keep the existing two-app impeccable source. Recheck these dev entries when the profile changes.
+
+[[direct]]
+name = "cleanup-branches"
+source = "sjunepark/agent-scripts"
+
+[[direct]]
+name = "cleanup-projects"
+source = "sjunepark/agent-scripts"
+
+[[direct]]
+name = "consult-mytech"
+source = "sjunepark/mytech"
+
+[[direct]]
+name = "context7-cli"
+source = "upstash/context7"
+full_depth = true
+
+[[direct]]
+name = "explore-repo"
+source = "sjunepark/agent-scripts"
+
+[[direct]]
+name = "github-pr"
+source = "sjunepark/agent-scripts"
+
+[[direct]]
+name = "harmonize-docs"
+source = "sjunepark/agent-scripts"
 
 [[direct]]
 name = "impeccable"
 source = "pbakaus/impeccable"
+
+[[direct]]
+name = "merge-branch"
+source = "sjunepark/agent-scripts"
