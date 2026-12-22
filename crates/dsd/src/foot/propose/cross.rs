@@ -127,6 +127,8 @@ fn note_refs(grid: &Grid, r: usize) -> Vec<u32> {
 struct Hit {
     at: CellPos,
     score: u8,
+    /// The two tables' units are known to compare.
+    converted: bool,
 }
 
 /// A figure in a note table, with what a statement line is compared to.
@@ -199,16 +201,28 @@ struct Amount {
     value: f64,
 }
 
+/// Whether a heading names a fiscal term, such as `제 5 기`.
+fn fiscal_term(label: &str) -> bool {
+    label.split(" / ").map(compact).any(|part| {
+        part.strip_prefix('제').is_some_and(|rest| {
+            let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            after.len() < rest.len() && after.starts_with('기')
+        })
+    })
+}
+
 /// The columns of a statement whose periods are known: the current and the
-/// prior one, or the only one it shows. None for any other layout (an equity
+/// prior one, or the only one it shows (the current one when its heading
+/// names a term but not which). None for any other layout (an equity
 /// statement's components, a quarter beside its cumulative figures).
 fn statement_periods(grid: &Grid) -> Option<Vec<(Period, usize)>> {
     if let Some((cur, prior)) = grid.periods(true) {
         return Some(vec![(Period::Current, cur), (Period::Prior, prior)]);
     }
     let [only] = &grid.groups[..] else { return None };
-    let named = col_label(grid.doc, grid.table, only[0]).as_deref().and_then(period);
-    Some(vec![(named.unwrap_or(Period::Current), 0)])
+    let label = col_label(grid.doc, grid.table, only[0])?;
+    let named = period(&label).or_else(|| fiscal_term(&label).then_some(Period::Current))?;
+    Some(vec![(named, 0)])
 }
 
 /// Statement lines against the notes they name. Every amount of a line that
@@ -229,9 +243,6 @@ pub(super) fn statement_notes(doc: &Doc, out: &mut Proposals) {
     let (notes, cells) = read_notes(doc, &wb);
     for p in wb.placements.iter().filter(|p| wb.sheets[p.sheet].kind == SheetKind::Statement) {
         let grid = Grid::new(doc, &doc.tables[p.table - 1]);
-        if grid.figure_cols.is_empty() {
-            continue;
-        }
         let statement = Statement {
             periods: statement_periods(&grid),
             // The note figures in this statement's unit; one in an unknown
@@ -269,7 +280,8 @@ struct Statement<'a> {
 
 impl Statement<'_> {
     fn compare(&self, out: &mut Proposals) {
-        let rows: Vec<(usize, Vec<u32>)> = self.grid.data_rows().map(|r| (r, note_refs(&self.grid, r))).collect();
+        // Lines above the first figure, or in a table without one, name notes too.
+        let rows: Vec<(usize, Vec<u32>)> = (1..=self.grid.nrows).map(|r| (r, note_refs(&self.grid, r))).collect();
         // A statement that names no note at all does not use references.
         if rows.iter().all(|(_, refs)| refs.is_empty()) {
             return;
@@ -293,6 +305,9 @@ impl Statement<'_> {
 
     /// The line's non-zero amounts, by period.
     fn amounts(&self, r: usize) -> Vec<Amount> {
+        if !self.grid.data_rows().contains(&r) {
+            return Vec::new();
+        }
         self.periods
             .iter()
             .flatten()
@@ -312,7 +327,7 @@ impl Statement<'_> {
             .filter(|f| f.cell.column.is_none_or(|p| p == amount.period) && equal(f.value, amount.value))
             .map(|f| {
                 let score = if !line.is_empty() && f.cell.label == line { 2 } else { u8::from(f.cell.total) };
-                Hit { at: f.cell.at, score }
+                Hit { at: f.cell.at, score, converted: f.converted }
             })
             .collect()
     }
@@ -324,18 +339,31 @@ impl Statement<'_> {
             && (cell.label == line || (cell.total && self.notes.get(&cell.note).is_some_and(|n| n.name == line)))
     }
 
-    /// Where a note the line names shows its amounts.
+    /// Where a note the line names shows its amounts: in units that compare,
+    /// and each amount in a cell of its own.
     fn reference(&self, r: usize, line: &str, n: u32, amounts: &[Amount]) -> NoteRef {
         let note = self.notes.get(&n);
-        let amounts: Vec<NoteAmount> = amounts
-            .iter()
-            .map(|&a| NoteAmount { col: a.col, found: best(&self.hits(line, &[n], a)).map(|h| h.at) })
-            .collect();
+        let comparable = self.figures.iter().any(|f| f.cell.note == n && f.converted);
+        let hits: Vec<Vec<Hit>> =
+            amounts.iter().map(|&a| self.hits(line, &[n], a).into_iter().filter(|h| h.converted).collect()).collect();
+        let mut found: Vec<Option<CellPos>> = hits.iter().map(|h| best(h).map(|h| h.at)).collect();
+        if let [first, second] = &hits[..]
+            && !first.is_empty()
+            && !second.is_empty()
+        {
+            // Without two cells, the one cell confirms one amount only.
+            found = match pair(first, second) {
+                Some((a, b)) => vec![Some(a.at), Some(b.at)],
+                None => vec![found[0], None],
+            };
+        }
+        let amounts: Vec<NoteAmount> =
+            amounts.iter().zip(found).map(|(a, found)| NoteAmount { col: a.col, found }).collect();
         let found = amounts.iter().filter(|a| a.found.is_some()).count();
         let status = match note {
             None => NoteRefStatus::Missing,
             Some(note) if note.tables == 0 => NoteRefStatus::NoTables,
-            Some(_) if amounts.is_empty() => NoteRefStatus::NotCompared,
+            Some(_) if amounts.is_empty() || !comparable => NoteRefStatus::NotCompared,
             Some(_) if found == amounts.len() => NoteRefStatus::Found,
             Some(_) if found > 0 => NoteRefStatus::Partial,
             Some(_) => NoteRefStatus::NotFound,
@@ -881,6 +909,39 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_column_is_compared_only_when_its_heading_names_a_period() {
+        let notes = note("4. 현금", &ENDS, &[&["현금", "1,000", "900"]]);
+        let run = |heading: &str| foot(&with_notes(&["과 목", "주 석", heading], &[&["현금", "4", "1,000"]], &notes));
+        for heading in ["당 기", "제 5 기"] {
+            let r = run(heading);
+            assert_eq!((references(&r.note_refs), r.candidates.len()), (vec![(2, 4, Found)], 1), "{heading}");
+        }
+        let r = run("자본금");
+        assert_eq!((references(&r.note_refs), r.candidates.len()), (vec![(2, 4, NotCompared)], 0));
+        // The prior period's column never matches the current figure.
+        assert_eq!(references(&run("전 기").note_refs), [(2, 4, NotFound)]);
+    }
+
+    #[test]
+    fn lines_without_figures_name_notes_too() {
+        let notes = note("4. 현금", &ENDS, &[&["현금", "1,000", "900"]]);
+        let r = foot(&with_notes(&PERIODS, &[&["영업활동", "4,9", "", ""], &["현금", "4", "1,000", "900"]], &notes));
+        assert_eq!(references(&r.note_refs), [(2, 4, NotCompared), (2, 9, Missing), (3, 4, Found)]);
+        let r = foot(&with_notes(&PERIODS, &[&["현금", "4,9", "", ""]], &notes));
+        assert_eq!(references(&r.note_refs), [(2, 4, NotCompared), (2, 9, Missing)]);
+    }
+
+    #[test]
+    fn a_note_in_an_incomparable_unit_confirms_nothing() {
+        let dollars = format!("<P>4. 외화</P><P>(단위: USD)</P>{}", table(&ENDS, &[&["현금", "100", "80"]]));
+        let notes = [dollars, note("5. 현금", &ENDS, &[&["현금", "100", "80"]])].concat();
+        let r = foot(&with_notes(&PERIODS, &[&["현금", "4", "100", "80"]], &notes));
+        assert_eq!(references(&r.note_refs), [(2, 4, NotCompared)]);
+        assert_eq!(references(&r.uncited), [(2, 5, Found)]);
+        assert_eq!(r.counts.needs_judgment, 2, "the raw figures are still offered for judgment");
+    }
+
+    #[test]
     fn a_note_showing_a_line_that_does_not_name_it_is_uncited() {
         let notes = [
             note("4. 현금", &ENDS, &[&["현금", "1,000", "900"]]),
@@ -905,6 +966,7 @@ mod tests {
         let r = foot(&statement_and_note(("100", "100"), ("구분A", "구분B"), ("100", "-")));
         assert!(cross(&r).is_empty());
         assert_eq!(r.candidates.len(), 2, "equal amounts found in one cell stay candidates");
+        assert_eq!(references(&r.note_refs), [(2, 4, Partial)]);
     }
 
     #[test]
@@ -987,6 +1049,7 @@ mod tests {
         let r = foot(&d);
         let notes: Vec<(String, Status)> = cross(&r).into_iter().filter(|(id, _)| id.contains('/')).collect();
         assert_eq!(notes.len(), 2, "two distinct cells confirm the two periods: {:?} {:?}", notes, r.candidates);
+        assert_eq!(references(&r.note_refs), [(2, 4, Found)]);
     }
 
     #[test]

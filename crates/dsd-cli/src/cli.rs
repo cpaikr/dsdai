@@ -161,7 +161,8 @@ result.uncovered lists labelled totals with nothing to sum and statement
 amounts with no such figure in their notes.
 result.noteRefs lists every note each statement line names, with the note cell
 showing each amount: found (all of them), partial (one period), notFound,
-notCompared (no amount in a column whose period is known), noTables, or
+notCompared (no amount in a column whose period is known, or no note table in
+a unit that compares), noTables, or
 missing (no numbered heading for that note in the document). result.uncited
 lists notes showing both amounts under the line's name, where the line names
 no note or only notes that show neither.

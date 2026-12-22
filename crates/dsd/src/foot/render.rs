@@ -415,7 +415,7 @@ fn open_items<'a>(model: &Workbook, placement: &BTreeMap<usize, Placement>, repo
         (NoteRefStatus::NoTables, "표 없는 주석", "주석에 비교할 표가 없음"),
         (NoteRefStatus::Partial, "주석 참조 확인", "한 기간의 금액만 주석에 있음"),
         (NoteRefStatus::NotFound, "주석 참조 확인", "주석에 같은 금액이 없음"),
-        (NoteRefStatus::NotCompared, "주석 참조 확인", "기간을 알 수 있는 금액이 없어 비교하지 못함"),
+        (NoteRefStatus::NotCompared, "주석 참조 확인", "기간이나 단위를 알 수 없어 비교하지 못함"),
     ] {
         out.extend(report.note_refs.iter().filter(|r| r.status == status).map(|r| reference(r, what, detail)));
     }

@@ -292,13 +292,14 @@ pub struct CellPos {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoteRefStatus {
-    /// Every amount the line shows.
+    /// Every amount the line shows, each in a cell of its own.
     Found,
-    /// One period's amount only.
+    /// One of the line's two amounts.
     Partial,
     /// None of them.
     NotFound,
-    /// The line has no amount in a column whose period is known.
+    /// The line has no amount in a column whose period is known, or no table
+    /// of the note is in a unit that compares with the statement's.
     NotCompared,
     /// The note holds no table.
     NoTables,

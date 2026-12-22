@@ -66,9 +66,9 @@ cell outside its table makes the check `needsJudgment`, with a `reason`.
      note is not there under an unusual heading; when most are missing, the
      file holds no notes), or an `uncited` note the line should name.
 
-   `notCompared` means the CLI could not tell which period the statement's
-   columns show, as in an equity statement: compare such a line yourself by
-   adding a check.
+   `notCompared` means the line shows no amount in a column whose period the
+   CLI can tell (as in an equity statement), or the note's unit does not
+   compare with the statement's. When the cells allow it, add a check.
 3. **Write a checks file** holding only your decisions:
 
    ```json
