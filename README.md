@@ -44,13 +44,15 @@ DART Editor stays the authority for layout and filing.
   balance identity, statement lines against the notes they name, and
   openings against prior closings, and evaluates each one exactly: checks
   that pass or fail, totals no structure explains (unresolved, with the
-  closest candidate), statement amounts found for only some periods
-  (candidates), and what nothing covers (uncovered). `--checks FILE` applies
+  closest candidate), statement amounts a note shows for only some periods
+  or with another figure (candidates), and what nothing covers (uncovered).
+  It accounts for every note a statement line names (`noteRefs`) and suggests
+  notes a line leaves out (`uncited`). `--checks FILE` applies
   an agent's decisions (added, replaced, and dismissed checks), each verified
   by its labels before it applies, so a file can be re-applied to a later draft.
   `-o FILE` writes the footing workbook: the `xlsx` workbook with a live
   difference formula per check (below or beside its table, and listed on a
-  `검증` sheet) and per-sheet counts on `총괄표` that follow corrections
+  `검증` sheet), the open items on a `미결` sheet, and per-sheet counts on `총괄표` that follow corrections
 - **Maintain:** `version [--check]`, `upgrade [--check]`
 
 Every command prints one JSON object to stdout,

@@ -13,13 +13,20 @@
 //!   check between tables and refers to the in-table cell of the others; the
 //!   index sheet counts its result column by formula.
 //!
+//! What the checks do not settle (unresolved totals, candidates, uncovered
+//! amounts, note references that do not show their line, and checks-file
+//! entries that did not apply) is listed on the `미결` sheet before it.
+//!
 //! A difference of 0 shows as ✓; one beyond its allowance is red. A check
 //! that needs judgment gets no formula; the `검증` sheet gives its reason.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
-use super::{CheckResult, Origin, Report, Status, Unit, scale, table_units};
+use super::{
+    CellRef, CheckResult, Kind, NoteRef, NoteRefStatus, Origin, Report, Status, Term, Unapplied, Unit, scale,
+    table_units,
+};
 use crate::doc::Doc;
 use crate::error::Result;
 use crate::sheets::{
@@ -31,6 +38,8 @@ use crate::xlsx::{quoted, write};
 
 /// The checks sheet's name.
 pub const CHECKS_SHEET: &str = "검증";
+/// The open items sheet's name.
+pub const OPEN_SHEET: &str = "미결";
 /// A difference: as computed, and ✓ for 0.
 const DIFFERENCE_FORMAT: &str = "General;-General;\"✓\"";
 const PASSED: &str = "통과";
@@ -126,6 +135,8 @@ pub fn render(doc: &Doc, report: &Report) -> Result<(Workbook, Vec<u8>)> {
         at[i] = Some((p.sheet, row, col));
     }
     label_slots(&mut model, report, &spots, &placement);
+    let sheet = open_sheet(doc, &model, &placement, &units, report);
+    model.sheets.push(sheet);
     let (sheet, results) = checks_sheet(doc, &model, &placement, &units, report, &at);
     model.sheets.push(sheet);
     model.sheets[0] = live_index(&model, report, &results);
@@ -282,6 +293,200 @@ fn label_slots(model: &mut Workbook, report: &Report, spots: &[Spot], placement:
     }
 }
 
+/// `base`, numbered when a sheet of the document has that name.
+fn free_name(model: &Workbook, base: &str) -> String {
+    let taken: Vec<&str> = model.sheets.iter().map(|s| s.name.as_str()).collect();
+    // Of sheets.len() + 1 candidates at least one is free.
+    (1..=model.sheets.len() + 1)
+        .map(|n| if n == 1 { base.to_owned() } else { format!("{base} {n}") })
+        .find(|n| !taken.contains(&n.as_str()))
+        .unwrap_or_else(|| base.to_owned())
+}
+
+/// A listing sheet's title, its link back, and its column headers.
+fn heading(title: &str, columns: &[&str]) -> Vec<Cell> {
+    let mut cells = vec![
+        text(0, 0, title, Role::Title),
+        cell(1, 0, Value::Link { sheet: 0, text: INDEX_SHEET.to_owned() }, Role::Plain),
+    ];
+    for (col, header) in columns.iter().enumerate() {
+        cells.push(text(FIRST_CONTENT_ROW - 1, col as u16, *header, Role::Header));
+    }
+    cells
+}
+
+fn place(c: &CellRef) -> String {
+    format!("T{} R{} C{}", c.table, c.row, c.col)
+}
+
+fn labels(c: &CellRef) -> String {
+    [&c.row_label, &c.col_label].into_iter().flatten().map(|l| collapse(l)).collect::<Vec<_>>().join(" / ")
+}
+
+/// Column headers of the open items sheet, by 0-based column.
+const OPEN_COLUMNS: [&str; 8] = ["시트", "위치", "ID", "구분", "대상", "비교 셀", "차이", "설명"];
+const OPEN_DIFF_COL: u16 = 6;
+
+/// One row of the open items sheet.
+struct Open<'a> {
+    table: usize,
+    place: String,
+    id: &'a str,
+    what: &'static str,
+    label: String,
+    /// The cells it was compared with.
+    compared: String,
+    /// The check whose difference the row shows.
+    check: Option<&'a CheckResult>,
+    detail: String,
+}
+
+/// What the checks do not settle, most telling first.
+fn open_items<'a>(model: &Workbook, placement: &BTreeMap<usize, Placement>, report: &'a Report) -> Vec<Open<'a>> {
+    let sheet = |t: usize| placement.get(&t).map_or("", |p| model.sheets[p.sheet].name.as_str());
+    let terms = |terms: &[Term]| {
+        let span = |(a, b): (usize, usize)| if a == b { a.to_string() } else { format!("{a}-{b}") };
+        let shown = |t: &Term| {
+            let sign = if t.sign < 0 { "-" } else { "" };
+            format!("{sign}{} T{} R{} C{}", sheet(t.table), t.table, span(t.rows), span(t.cols))
+        };
+        terms.iter().map(shown).collect::<Vec<_>>().join(", ")
+    };
+    let checked = |c: &'a CheckResult, what: &'static str, detail: &str| Open {
+        table: c.target.table,
+        place: place(&c.target),
+        id: &c.id,
+        what,
+        label: labels(&c.target),
+        compared: terms(&c.terms),
+        check: Some(c),
+        detail: c.reason.clone().unwrap_or_else(|| detail.to_owned()),
+    };
+    let mut out = Vec::new();
+    for c in &report.unresolved {
+        out.push(checked(c, "합계 구조 미확인", "가장 가까운 합산 구조와 비교한 차이"));
+    }
+    for status in [Status::Fail, Status::NeedsJudgment, Status::Pass] {
+        for c in report.candidates.iter().filter(|c| c.status == status) {
+            out.push(match status {
+                Status::Fail => {
+                    checked(c, "주석 금액 다름", "주석에서 이름과 기간이 맞는 가장 가까운 금액과 비교한 차이")
+                }
+                Status::NeedsJudgment => checked(c, JUDGMENT, ""),
+                Status::Pass => checked(c, "일부만 일치", "이 금액은 주석에 있으나 양 기간을 함께 확인하지 못함"),
+            });
+        }
+    }
+    for u in &report.uncovered {
+        let (what, detail) = if u.kind == Kind::Cross {
+            ("주석에 없는 금액", "표시된 주석에서 이 금액을 찾지 못함")
+        } else {
+            ("합산 대상 없음", "합계로 표시되었으나 더할 항목을 찾지 못함")
+        };
+        out.push(Open {
+            table: u.cell.table,
+            place: place(&u.cell),
+            id: "",
+            what,
+            label: labels(&u.cell),
+            compared: String::new(),
+            check: None,
+            detail: detail.to_owned(),
+        });
+    }
+    let reference = |r: &NoteRef, what: &'static str, detail: &str| Open {
+        table: r.table,
+        place: format!("T{} R{}", r.table, r.row),
+        id: "",
+        what,
+        label: r.row_label.as_deref().map(collapse).unwrap_or_default(),
+        compared: r
+            .amounts
+            .iter()
+            .filter_map(|a| a.found)
+            .map(|f| format!("{} T{} R{} C{}", sheet(f.table), f.table, f.row, f.col))
+            .collect::<Vec<_>>()
+            .join(", "),
+        check: None,
+        detail: format!("{}: {detail}", r.note_title.clone().unwrap_or_else(|| format!("주석 {}", r.note))),
+    };
+    for (status, what, detail) in [
+        (NoteRefStatus::Missing, "없는 주석 번호", "문서에서 이 번호의 주석을 찾지 못함"),
+        (NoteRefStatus::NoTables, "표 없는 주석", "주석에 비교할 표가 없음"),
+        (NoteRefStatus::Partial, "주석 참조 확인", "한 기간의 금액만 주석에 있음"),
+        (NoteRefStatus::NotFound, "주석 참조 확인", "주석에 같은 금액이 없음"),
+        (NoteRefStatus::NotCompared, "주석 참조 확인", "기간을 알 수 있는 금액이 없어 비교하지 못함"),
+    ] {
+        out.extend(report.note_refs.iter().filter(|r| r.status == status).map(|r| reference(r, what, detail)));
+    }
+    out.extend(report.uncited.iter().map(|r| reference(r, "참조 누락 가능", "주석 번호가 없으나 같은 금액이 있음")));
+    let unapplied = |u: &'a Unapplied, what: &'static str, detail: String| Open {
+        table: u.stated.table,
+        place: place(&u.stated),
+        id: &u.id,
+        what,
+        label: labels(&u.stated),
+        compared: String::new(),
+        check: None,
+        detail,
+    };
+    for u in &report.moved {
+        let to = u.found.as_ref().map(place).unwrap_or_default();
+        out.push(unapplied(u, "검증 파일 위치 이동", format!("적용하지 않음, 현재 위치 {to}")));
+    }
+    for u in &report.stale {
+        out.push(unapplied(u, "검증 파일 미적용", u.reason.clone().unwrap_or_default()));
+    }
+    out
+}
+
+/// One row per open item, with a live difference where it has a comparison.
+fn open_sheet(
+    doc: &Doc,
+    model: &Workbook,
+    placement: &BTreeMap<usize, Placement>,
+    units: &[Option<Unit>],
+    report: &Report,
+) -> Sheet {
+    let mut cells = heading(OPEN_SHEET, &OPEN_COLUMNS);
+    let mut flags = Vec::new();
+    let home = model.sheets.len();
+    let items = open_items(model, placement, report);
+    let rows = FIRST_CONTENT_ROW + items.len() as u32;
+    for (i, item) in items.into_iter().enumerate() {
+        let row = FIRST_CONTENT_ROW + i as u32;
+        let sheet = placement.get(&item.table).map(|p| model.sheets[p.sheet].name.clone()).unwrap_or_default();
+        let columns = [
+            (0, sheet),
+            (1, item.place),
+            (2, item.id.to_owned()),
+            (3, item.what.to_owned()),
+            (4, item.label),
+            (5, item.compared),
+            (7, item.detail),
+        ];
+        cells.extend(columns.into_iter().filter(|(_, t)| !t.is_empty()).map(|(c, t)| text(row, c, t, Role::Plain)));
+        if let Some(check) = item.check.filter(|c| c.status != Status::NeedsJudgment)
+            && let Some(f) = formula(doc, model, placement, units, check, home)
+        {
+            cells.push(difference(row, OPEN_DIFF_COL, f, check));
+            flags.push(Flag { row, col: OPEN_DIFF_COL, allowed: check.allowed });
+        }
+    }
+    Sheet {
+        name: free_name(model, OPEN_SHEET),
+        kind: SheetKind::Open,
+        title: OPEN_SHEET.to_owned(),
+        cells,
+        merges: Vec::new(),
+        widths: BTreeMap::from([(0, 140), (1, 96), (2, 150), (3, 130), (4, 240), (5, 200), (7, 360)]),
+        frozen_rows: FIRST_CONTENT_ROW,
+        tables: Vec::new(),
+        rows,
+        flags,
+    }
+}
+
 /// Column headers of the checks sheet, by 0-based column.
 const COLUMNS: [&str; 11] = ["시트", "위치", "ID", "종류", "출처", "규칙", "대상", "차이", "허용", "결과", "비고"];
 const DIFF_COL: u16 = 7;
@@ -304,19 +509,8 @@ fn checks_sheet(
     report: &Report,
     at: &[Option<(usize, u32, u16)>],
 ) -> (Sheet, Vec<&'static str>) {
-    let taken: Vec<&str> = model.sheets.iter().map(|s| s.name.as_str()).collect();
-    // Of sheets.len() + 1 candidates at least one is free.
-    let name = (1..=model.sheets.len() + 1)
-        .map(|n| if n == 1 { CHECKS_SHEET.to_owned() } else { format!("{CHECKS_SHEET} {n}") })
-        .find(|n| !taken.contains(&n.as_str()))
-        .unwrap_or_else(|| CHECKS_SHEET.to_owned());
-    let mut cells = vec![
-        text(0, 0, CHECKS_SHEET, Role::Title),
-        cell(1, 0, Value::Link { sheet: 0, text: INDEX_SHEET.to_owned() }, Role::Plain),
-    ];
-    for (col, header) in COLUMNS.iter().enumerate() {
-        cells.push(text(FIRST_CONTENT_ROW - 1, col as u16, *header, Role::Header));
-    }
+    let name = free_name(model, CHECKS_SHEET);
+    let mut cells = heading(CHECKS_SHEET, &COLUMNS);
     let mut flags = Vec::new();
     let mut results = Vec::new();
     let home = model.sheets.len();
@@ -324,15 +518,13 @@ fn checks_sheet(
         let row = FIRST_CONTENT_ROW + i as u32;
         let t = &check.target;
         let sheet = placement.get(&t.table).map(|p| model.sheets[p.sheet].name.clone()).unwrap_or_default();
-        let label =
-            [&t.row_label, &t.col_label].into_iter().flatten().map(|l| collapse(l)).collect::<Vec<_>>().join(" / ");
         cells.push(text(row, 0, sheet, Role::Plain));
-        cells.push(text(row, 1, format!("T{} R{} C{}", t.table, t.row, t.col), Role::Plain));
+        cells.push(text(row, 1, place(t), Role::Plain));
         cells.push(text(row, 2, check.id.clone(), Role::Plain));
         cells.push(text(row, 3, kebab(&check.kind), Role::Plain));
         cells.push(text(row, 4, kebab(&check.origin), Role::Plain));
         cells.push(text(row, 5, check.rule.as_ref().map(kebab).unwrap_or_default(), Role::Plain));
-        cells.push(text(row, 6, label, Role::Plain));
+        cells.push(text(row, 6, labels(t), Role::Plain));
         let diff = match at[i] {
             Some((s, r, c)) => Some(format!("={}!{}", quoted(&model.sheets[s].name), cell_ref(r, c, false))),
             None if check.status == Status::NeedsJudgment => None,
@@ -413,7 +605,7 @@ fn live_index(model: &Workbook, report: &Report, results: &[&str]) -> Sheet {
     for (i, sheet) in model.sheets.iter().enumerate().skip(1) {
         let row = FIRST_CONTENT_ROW + i as u32 - 1;
         last = last.max(row);
-        if sheet.kind == SheetKind::Checks {
+        if matches!(sheet.kind, SheetKind::Open | SheetKind::Checks) {
             continue;
         }
         let name = sheet.name.replace('"', "\"\"");
@@ -544,6 +736,27 @@ mod tests {
             ("F4".to_owned(), "COUNTIFS('검증'!$A$4:$A$5,\"=본문\",'검증'!$J$4:$J$5,\"차이\")".to_owned())
         );
         assert_eq!((shown(index, "D4"), shown(index, "E4"), shown(index, "F4")), ("2".into(), "1".into(), "1".into()));
+    }
+
+    #[test]
+    fn the_open_items_sheet_lists_what_the_checks_do_not_settle() {
+        // 현금 is 1 off in 당기 and names an absent note 9.
+        let d = doc(&format!(
+            "<SECTION-1><TITLE>재 무 제 표</TITLE><TABLE><COLGROUP><COL/></COLGROUP><TBODY><TR><TD>재 무 상 태 표</TD></TR></TBODY></TABLE><P>(단위: 원)</P>{}</SECTION-1>\
+             <SECTION-1><TITLE>주 석</TITLE><P>4. 현금</P><P>(단위: 원)</P>{}</SECTION-1>",
+            table(&["과 목", "주 석", "당 기", "전 기"], &[&["현금", "4,9", "1,001", "900"]]),
+            table(&["구 분", "당기말", "전기말"], &[&["현금", "1,000", "900"]]),
+        ));
+        let (wb, _) = render(&d, &foot(&d)).unwrap();
+        let open = &wb.sheets[wb.sheets.len() - 2];
+        assert_eq!((open.name.as_str(), open.kind), ("미결", SheetKind::Open));
+        let row = |n: usize| ["A", "B", "D", "F"].map(|c| shown(open, &format!("{c}{n}")));
+        assert_eq!(row(4), ["재무상태표", "T2 R2 C3", "주석 금액 다름", "주석4 T3 R2 C2"]);
+        assert_eq!(row(5), ["재무상태표", "T2 R2 C4", "일부만 일치", "주석4 T3 R2 C3"]);
+        assert_eq!(shown(open, "D6"), "없는 주석 번호");
+        assert_eq!(shown(open, "H6"), "주석 9: 문서에서 이 번호의 주석을 찾지 못함");
+        assert_eq!((shown(open, "G4"), shown(open, "G5")), ("1".to_owned(), "0".to_owned()));
+        assert_eq!(formulas(open)[0], ("G4".to_owned(), "ROUND('재무상태표'!C9-(SUM('주석4'!B8)),11)".to_owned()));
     }
 
     #[test]

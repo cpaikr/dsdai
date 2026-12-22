@@ -43,7 +43,7 @@ skills/dart-dsd ──(dsd …; JSON on stdout)──► crates/dsd-cli ──�
   file, applied over the proposals after its labels are verified, in
   [foot/overlay.rs](crates/dsd/src/foot/overlay.rs), and the footing
   workbook (the xlsx model with check rows reserved under tables, a
-  formula per check, and live counts) in
+  formula per check, a sheet of open items, and live counts) in
   [foot/render.rs](crates/dsd/src/foot/render.rs).
   It has no network access and no process I/O.
 - [`crates/dsd-cli`](crates/dsd-cli/src/main.rs) parses arguments (clap),

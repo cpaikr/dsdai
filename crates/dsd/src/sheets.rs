@@ -55,6 +55,8 @@ pub enum SheetKind {
     Section,
     Statement,
     Note,
+    /// What footing left open (`dsd foot -o`).
+    Open,
     /// The footing checks (`dsd foot -o`).
     Checks,
 }
@@ -70,6 +72,7 @@ impl SheetKind {
             Self::Section => "섹션",
             Self::Statement => "재무제표",
             Self::Note => "주석",
+            Self::Open => "미결",
             Self::Checks => "검증",
         }
     }

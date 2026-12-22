@@ -550,6 +550,9 @@ def foot_smoke(label: str, src: Path, sheets: dict, names: dict, tmp: Path) -> N
         and counts["unresolved"] == len(result["unresolved"])
         and counts["candidates"] == len(result["candidates"])
         and counts["uncovered"] == len(result["uncovered"])
+        and counts["noteRefs"] == len(result["noteRefs"])
+        and counts["missingNotes"] == sum(r["status"] == "missing" for r in result["noteRefs"])
+        and counts["uncited"] == len(result["uncited"])
         and len({c["id"] for c in checks}) == len(checks)
     )
     if disagreements:
@@ -557,11 +560,12 @@ def foot_smoke(label: str, src: Path, sheets: dict, names: dict, tmp: Path) -> N
     if not consistent:
         fail(f"{label}: foot counts or ids are inconsistent")
     overlaid = overlay_smoke(label, src, result["checks"], tmp)
-    formulas = footing_workbook_smoke(label, src, result["checks"], tmp)
+    formulas = footing_workbook_smoke(label, src, result, tmp)
     if not disagreements and consistent and overlaid is not None and formulas is not None:
         print(
             f"ok   {label}: foot {counts['pass']} pass, {counts['fail']} fail, {counts['needsJudgment']} needing judgment, "
-            f"{counts['unresolved']} unresolved, {counts['candidates']} candidates, {counts['uncovered']} uncovered; "
+            f"{counts['unresolved']} unresolved, {counts['candidates']} candidates, {counts['uncovered']} uncovered, "
+            f"{counts['noteRefs']} note references ({counts['missingNotes']} to missing notes), {counts['uncited']} uncited; "
             f"re-evaluated from the workbook; {overlaid} re-stated in a checks file; "
             f"{formulas} workbook formulas evaluated"
         )
@@ -624,11 +628,13 @@ def evaluate_difference(formula: str, home: str, sheets: dict, formulas: dict):
     return round(number(sheet, pos) - total, int(m["places"])) + 0.0
 
 
-def footing_workbook_smoke(label: str, src: Path, checks: list, tmp: Path):
+def footing_workbook_smoke(label: str, src: Path, result: dict, tmp: Path):
     """Write the footing workbook twice (byte-identical), then evaluate every
     check's formula on the 검증 sheet from the workbook's own cells and
-    require the CLI's difference. Returns how many formulas were evaluated,
-    or None after a failure."""
+    require the CLI's difference; likewise the open items' on the 미결 sheet,
+    which must list each one. Returns how many formulas were evaluated, or
+    None after a failure."""
+    checks = result["checks"]
     out, again = tmp / "foot-a.xlsx", tmp / "foot-b.xlsx"
     envelope = dsd("foot", str(src), "-o", str(out))
     if not envelope["ok"] or not dsd("foot", str(src), "-o", str(again))["ok"]:
@@ -659,6 +665,30 @@ def footing_workbook_smoke(label: str, src: Path, checks: list, tmp: Path):
             continue
         # Both are rounded to the places the figures carry: they agree exactly.
         wrong += abs(got - check["difference"]) > 1e-9 * max(1.0, abs(got))
+        evaluated += 1
+    # The open items sheet is just before it: unresolved totals and candidates
+    # carry an id and a difference formula, the rest a row of text.
+    name = list(sheets)[-2]
+    listing = sheets[name]
+    judged = {c["id"]: c for c in result["unresolved"] + result["candidates"]}
+    expected = (
+        len(judged)
+        + len(result["uncovered"])
+        + sum(r["status"] != "found" for r in result["noteRefs"])
+        + len(result["uncited"])
+    )
+    listed = {r for (r, _c) in listing if r >= 3}
+    ids = {listing[(r, 2)][1]: r for r in listed if (r, 2) in listing}
+    if len(listed) != expected or set(ids) != set(judged):
+        fail(f"{label}: the 미결 sheet lists {len(listed)} of {expected} open items")
+        return None
+    for id_, r in ids.items():
+        formula = formulas[name].get((r, 6))
+        if judged[id_]["status"] == "needsJudgment" or formula is None:
+            wrong += formula is not None or judged[id_]["status"] != "needsJudgment"
+            continue
+        got = evaluate_difference(formula, name, sheets, formulas)
+        wrong += got is None or abs(got - judged[id_]["difference"]) > 1e-9 * max(1.0, abs(got))
         evaluated += 1
     if len(rows) != len(checks):
         fail(f"{label}: the 검증 sheet lists {len(rows)} of {len(checks)} checks")

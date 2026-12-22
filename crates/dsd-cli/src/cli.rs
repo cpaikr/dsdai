@@ -153,10 +153,18 @@ units (주, 명, USD, ...) compare only with the same unit.
 
 result.unresolved lists labelled totals no structure explains, each with its
 closest candidate evaluated: a request for judgment, not an error.
-result.candidates lists statement amounts found in their notes for one
-period only (including lines that show one period). result.uncovered lists
-labelled totals with nothing to sum and statement amounts their notes do not
-show.
+result.candidates lists statement amounts for judgment, each on its own:
+pass, when a named note holds it but not both periods' amounts (including
+lines that show one period); fail, when the note shows another figure under
+the line's name for that period, with the closest one and the difference.
+result.uncovered lists labelled totals with nothing to sum and statement
+amounts with no such figure in their notes.
+result.noteRefs lists every note each statement line names, with the note cell
+showing each amount: found (all of them), partial (one period), notFound,
+notCompared (no amount in a column whose period is known), noTables, or
+missing (no numbered heading for that note in the document). result.uncited
+lists notes showing both amounts under the line's name, where the line names
+no note or only notes that show neither.
 
 --checks applies the agent's overlay, which states only decisions:
   {\"checks\":  [{\"id\", \"kind\", \"origin\": \"agent\", \"target\", \"terms\",
@@ -183,7 +191,10 @@ table sits in a check row below it, in the target's column; a check across
 a row sits right of the table, in the target's row. The 검증 sheet lists
 every check (formulas of checks between tables are there), and 총괄표 counts
 each sheet's checks, passes, differences, and checks needing judgment by
-formula, so the counts follow corrections. Tables move down by the check
+formula, so the counts follow corrections. The 미결 sheet lists the open
+items: unresolved totals and candidates with live differences, uncovered
+amounts, noteRefs other than found, uncited notes, and checks-file entries
+that did not apply. Tables move down by the check
 rows, so result.workbook.tables gives each table's range in this workbook.";
 
 const XLSX_AFTER: &str = "Sheets: 총괄표 (an index linking every sheet) first, then 표지 and 목차, one

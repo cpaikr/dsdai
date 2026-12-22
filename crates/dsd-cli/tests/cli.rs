@@ -2000,7 +2000,7 @@ fn foot_proposes_checks_and_reports_unresolved_and_uncovered_totals() {
     let count = |status: &str| checks.iter().filter(|c| c["status"] == status).count();
     assert_eq!(
         r["counts"],
-        json!({"pass": count("pass"), "fail": 1, "needsJudgment": 0, "unresolved": 2, "candidates": 0, "uncovered": 2, "dismissed": 0, "moved": 0, "stale": 0}),
+        json!({"pass": count("pass"), "fail": 1, "needsJudgment": 0, "unresolved": 2, "candidates": 0, "uncovered": 2, "noteRefs": 0, "missingNotes": 0, "uncited": 0, "dismissed": 0, "moved": 0, "stale": 0}),
         "a failed check is a finding, not a failed command"
     );
 }
@@ -2069,9 +2069,20 @@ fn foot_matches_statement_lines_with_their_notes_and_openings_with_prior_closing
     );
     // 토지: note 5 shows the current amount (300) but not the prior one (260).
     let candidates: Vec<&str> = r["candidates"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert_eq!(candidates, ["x:T6.R3.C3/T8"]);
+    // The prior one is compared with the closest 토지 figure of the 전기 table (240).
+    assert_eq!(candidates, ["x:T6.R3.C3/T8", "x:T6.R3.C4/T9"]);
+    let prior = &r["candidates"][1];
+    assert_eq!((prior["status"].as_str(), prior["difference"].as_f64()), (Some("fail"), Some(20.0)));
     assert_eq!(r["candidates"][0]["terms"], json!([{"sign": 1, "table": 8, "row": 2, "col": 4}]));
-    assert_eq!(r["counts"]["candidates"], 1);
+    assert_eq!(r["counts"]["candidates"], 2);
+    // Each named note, with the cells that show the line.
+    assert_eq!(
+        r["noteRefs"][1],
+        json!({"table": 6, "row": 3, "rowLabel": "토지", "section": "재무상태표", "note": 5, "noteTitle": "5. 토지",
+            "status": "partial", "amounts": [{"col": 3, "found": {"table": 8, "row": 2, "col": 4}}, {"col": 4}]})
+    );
+    assert_eq!(r["noteRefs"][0]["status"], "found");
+    assert_eq!(r["uncited"], json!([]));
 }
 
 #[test]
@@ -2135,7 +2146,7 @@ fn foot_writes_a_workbook_with_a_formula_per_check() {
     let (sheet, top, left) = grid_origin(t5);
     let mut xlsx = open_xlsx(&out);
     let names = xlsx.sheet_names();
-    assert_eq!(names.last().map(String::as_str), Some("검증"));
+    assert_eq!(names[names.len() - 2..], ["미결", "검증"]);
     // T5's prior-period 합 계 (R5C3) is off by 10: its check row holds the live difference.
     let formulas = xlsx.worksheet_formula(&sheet).unwrap();
     let values = xlsx.worksheet_range(&sheet).unwrap();
@@ -2144,6 +2155,11 @@ fn foot_writes_a_workbook_with_a_formula_per_check() {
     let target = format!("{}{}", char::from(b'A' + u8::try_from(left + 2).unwrap()), top + 5);
     assert!(f.starts_with(&format!("ROUND({target}-(SUM(")), "{f}");
     assert_eq!(values.get_value((below, left + 2)), Some(&Data::Float(10.0)));
+    // 미결 lists the unresolved total with a live difference, and the uncovered one.
+    let open = xlsx.worksheet_range("미결").unwrap();
+    assert_eq!(open.get_value((3, 2)), Some(&Data::String("v:T5.R7.C2".into())));
+    assert!(xlsx.worksheet_formula("미결").unwrap().get_value((3, 6)).unwrap().starts_with("ROUND("));
+    assert_eq!(open.get_value((5, 3)), Some(&Data::String("합산 대상 없음".into())));
     // 총괄표 counts the checks sheet by formula.
     let index = xlsx.worksheet_formula("총괄표").unwrap();
     assert!(index.used_cells().any(|(_, _, f)| f.starts_with("COUNTIFS('검증'!$A$4:$A$")));

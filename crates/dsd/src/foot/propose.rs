@@ -22,7 +22,7 @@ use crate::amount;
 use crate::doc::{Doc, Table};
 use crate::text::{collapse, compact, node_text_outside_tables};
 
-use super::{CellRef, Check, Kind, Origin, Rule, Term, col_label};
+use super::{CellRef, Check, Kind, NoteRef, Origin, Rule, Term, col_label};
 
 /// Longest chain of sibling lines a signed sum may combine.
 const MAX_CHAIN: usize = 8;
@@ -32,12 +32,16 @@ pub struct Proposals {
     pub checks: Vec<Check>,
     /// Labelled totals no structure explains, each with its closest candidate.
     pub unresolved: Vec<Check>,
-    /// Statement amounts found in their notes for only some periods: offered
-    /// to the agent, never reported as errors.
+    /// Statement amounts their notes hold for only some periods, or show a
+    /// different figure for: offered to the agent, never reported as errors.
     pub candidates: Vec<Check>,
     /// Labelled totals with nothing to sum, and statement amounts their
     /// notes do not show: (kind, table, row, col).
     pub uncovered: Vec<(Kind, usize, usize, usize)>,
+    /// Every note a statement line names.
+    pub note_refs: Vec<NoteRef>,
+    /// Notes that show a statement line which does not name them.
+    pub uncited: Vec<NoteRef>,
     /// Why part of the document was not proposed over.
     pub warnings: Vec<crate::check::Issue>,
 }
