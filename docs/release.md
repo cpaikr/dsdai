@@ -10,22 +10,28 @@ operations. The first release was v0.1.0; the latest is v0.1.10.
 
 [`scripts/release-targets.json`](../scripts/release-targets.json) is the single
 target inventory. It names each target's id, Rust triple, executable, and
-native GitHub-hosted runner, and the Linux glibc ceiling. The CI matrix, archive
+native runner, and the Linux glibc ceiling. The CI matrix, archive
 names, installer platform cases, the CLI's embedded target id, and the release
 manifest all derive from it; a Rust unit test and a Python unit test fail when
 they drift apart.
 
 | Target | Runner | Notes |
 |---|---|---|
-| `linux-x64-gnu` | `ubuntu-22.04` | glibc floor measured from the binary; at most 2.35 |
-| `linux-arm64-gnu` | `ubuntu-22.04-arm` | as above |
+| `linux-x64-gnu` | `blacksmith-2vcpu-ubuntu-2204` | glibc floor measured from the binary; at most 2.35 |
+| `linux-arm64-gnu` | `blacksmith-2vcpu-ubuntu-2204-arm` | as above |
 | `darwin-arm64` | `macos-15` | `MACOSX_DEPLOYMENT_TARGET=11.0` |
 | `win32-x64` | `windows-2025` | static C runtime (`+crt-static`) |
 
-**Every target is built and certified natively.** The repository is public, so
-standard GitHub-hosted runners cost nothing, and native runners give each
-claimed platform real runtime evidence instead of a cross-build that is only
-format-checked. On every target's own runner, CI and Release:
+**Every released target is built and certified natively.** Native runners give
+each claimed platform real runtime evidence instead of a cross-build that is
+only format-checked. Linux jobs run on Blacksmith; macOS and Windows use
+GitHub-hosted runners. Blacksmith marks its Ubuntu 22.04 images deprecated, but
+the Linux targets stay on them because building on 24.04 would raise the glibc
+floor above 2.35.
+
+CI covers only the two Linux targets. Release covers all four, so macOS and
+Windows regressions first appear in a Release run; use a candidate run to find
+them before tagging. On each covered target's own runner, CI and Release:
 
 1. run the Rust test suite (`cargo test --workspace --all-features --locked`),
    including the release-check and upgrade tests against a local fixture
@@ -43,7 +49,7 @@ format-checked. On every target's own runner, CI and Release:
    and confirm that a corrupt checksum fails installation without changing the
    installed executable or receipt.
 
-A bundle job then requires all four build records and certification reports
+In Release, a bundle job then requires all four build records and certification reports
 for the same source revision and compiler, and writes `SHA256SUMS` and
 `release-manifest.json`. Every manifest entry therefore carries
 `runtimeCertified: true`.
@@ -72,7 +78,7 @@ manifest through GitHub's `releases/latest/download/` link.
 
 ### Windows visibility
 
-CI certifies Windows installation from a runner process, which is not
+Release certifies Windows installation from a runner process, which is not
 descended from a packaged (MSIX) desktop app. On a desktop, a shell spawned by
 such an app can see redirected files that no other program can. The installer
 probes a file handle and refuses a destination whose physical path differs,
@@ -106,14 +112,14 @@ same SHA. Other contributors' PRs skip all jobs.
 CI reports the `ci/validated-source` commit status on the exact source SHA (the
 PR head, not GitHub's merge commit): pending before work starts, success only
 when `python scripts/check.py` on Linux and the native build, test, and
-certification of all four targets succeed. Skipped, failed, or cancelled
+certification of both Linux targets succeed. Skipped, failed, or cancelled
 prerequisites report failure. Only the two reporting jobs get
 `statuses: write`, and they do not check out repository code. Make
 `ci/validated-source` the required status on `main`; a skipped gated job would
 otherwise satisfy a required check.
 
-`main` is the only integration branch, so every maintainer PR to it runs the
-full platform matrix. To run CI manually:
+`main` is the only integration branch, so every maintainer PR to it runs
+full CI. To run CI manually:
 
 ```sh
 gh workflow run ci.yml --repo cpaikr/dsdai --ref main
@@ -140,6 +146,9 @@ tag or reuse a published version.
    ```sh
    gh workflow run release.yml --repo cpaikr/dsdai --ref main
    ```
+
+   CI does not build macOS or Windows, so run this on the version commit too,
+   before tagging it.
 
 2. **Version commit.** In a PR, set `[workspace.package] version`, run
    `cargo update -w` so `Cargo.lock` follows, and run
@@ -183,7 +192,7 @@ tag or reuse a published version.
    remotely, is not on `main`, lacks a successful CI dispatch on `main` for its
    exact commit, or disagrees with
    the Cargo version. Every later job checks out the tag's commit. After
-   native certification and bundle assembly, the publisher rechecks the tag,
+   native certification of all four targets and bundle assembly, the publisher rechecks the tag,
    validates the bundle against the checkout, creates a draft with generated
    notes, uploads only missing assets after byte-comparing existing ones,
    rechecks the tag, publishes, and downloads every asset again to verify the
@@ -227,5 +236,5 @@ python scripts/release.py certify <target> release-artifact/archive release-arti
 `check.py` runs the Rust and Python suites, including
 [`scripts/tests/test_release.py`](../scripts/tests/test_release.py) for the
 packager, bundle verification, and publisher (against a fake `gh`). `build`
-and `certify` run the CI steps for the host's own target; `certify` refuses
+and `certify` run the workflow steps for the host's own target; `certify` refuses
 another platform's archive. Neither publishes anything.

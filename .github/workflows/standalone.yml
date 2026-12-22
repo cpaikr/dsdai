@@ -1,7 +1,8 @@
 name: Native targets
 
-# Builds, tests, and certifies every release target on its own native runner,
-# then assembles the release bundle. Called by CI and Release.
+# Builds, tests, and certifies release targets, each on its own native runner.
+# CI covers the Linux targets; Release covers every target and assembles the
+# release bundle.
 
 on:
   workflow_call:
@@ -9,6 +10,10 @@ on:
       source_sha:
         required: true
         type: string
+      all_targets:
+        description: Cover every target and assemble the bundle, not only Linux
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ permissions:
 jobs:
   targets:
     if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -27,7 +32,7 @@ jobs:
           persist-credentials: false
       - name: Read the tool-owned target inventory
         id: matrix
-        run: echo "matrix=$(python3 scripts/release.py matrix)" >> "$GITHUB_OUTPUT"
+        run: echo "matrix=$(python3 scripts/release.py matrix ${{ !inputs.all_targets && '--os linux' || '' }})" >> "$GITHUB_OUTPUT"
 
   target:
     if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
@@ -82,9 +87,9 @@ jobs:
           retention-days: 14
 
   bundle:
-    if: github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: inputs.all_targets && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'sjunepark' && github.event.pull_request.head.repo.full_name == github.repository))
     needs: target
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
