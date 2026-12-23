@@ -8,10 +8,6 @@ name = "cleanup-branches"
 source = "sjunepark/agent-scripts"
 
 [[direct]]
-name = "cleanup-projects"
-source = "sjunepark/agent-scripts"
-
-[[direct]]
 name = "consult-mytech"
 source = "sjunepark/mytech"
 
