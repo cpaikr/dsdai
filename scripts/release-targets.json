@@ -31,6 +31,6 @@
     "arch": "x64",
     "executable": "dsd.exe",
     "rustTarget": "x86_64-pc-windows-msvc",
-    "runner": "windows-2025"
+    "runner": "blacksmith-2vcpu-windows-2025"
   }
 ]

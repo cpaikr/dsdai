@@ -20,12 +20,12 @@ they drift apart.
 | `linux-x64-gnu` | `blacksmith-2vcpu-ubuntu-2204` | glibc floor measured from the binary; at most 2.35 |
 | `linux-arm64-gnu` | `blacksmith-2vcpu-ubuntu-2204-arm` | as above |
 | `darwin-arm64` | `macos-15` | `MACOSX_DEPLOYMENT_TARGET=11.0` |
-| `win32-x64` | `windows-2025` | static C runtime (`+crt-static`) |
+| `win32-x64` | `blacksmith-2vcpu-windows-2025` | static C runtime (`+crt-static`) |
 
 **Every released target is built and certified natively.** Native runners give
 each claimed platform real runtime evidence instead of a cross-build that is
-only format-checked. Linux jobs run on Blacksmith; macOS and Windows use
-GitHub-hosted runners. Blacksmith marks its Ubuntu 22.04 images deprecated, but
+only format-checked. Linux and Windows jobs run on Blacksmith; macOS uses a
+GitHub-hosted runner. Blacksmith marks its Ubuntu 22.04 images deprecated, but
 the Linux targets stay on them because building on 24.04 would raise the glibc
 floor above 2.35.
 
