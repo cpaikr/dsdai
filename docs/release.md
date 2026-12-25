@@ -49,6 +49,11 @@ them before tagging. On each covered target's own runner, CI and Release:
    and confirm that a corrupt checksum fails installation without changing the
    installed executable or receipt.
 
+CI reuses compiled dependencies from earlier runs through a cache that only
+runs on `main` write. The cache key covers the Rust and C compilers and
+`Cargo.lock`. Release uses no cache, so everything it publishes is compiled in
+its own run.
+
 In Release, a bundle job then requires all four build records and certification reports
 for the same source revision and compiler, and writes `SHA256SUMS` and
 `release-manifest.json`. Every manifest entry therefore carries

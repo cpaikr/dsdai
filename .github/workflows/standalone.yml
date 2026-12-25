@@ -67,6 +67,16 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           rustup toolchain install 1.88.0 --profile minimal --target "$RUST_TARGET"
+      # CI keeps compiled dependencies between runs; Release compiles everything
+      # it publishes in its own run. rust-cache keys on variables starting with
+      # CC, so a new C compiler or distribution release starts a new cache.
+      - name: Name the C compiler in the cache key
+        if: ${{ !inputs.all_targets }}
+        run: echo "CC_VERSION=$(cc --version | head -n 1)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.all_targets }}
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust test suite
         run: cargo test --workspace --all-features --locked
       - name: Build the production archive
