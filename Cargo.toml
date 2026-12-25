@@ -49,3 +49,18 @@ naive_bytecount = "allow"
 codegen-units = 1
 lto = "thin"
 strip = "symbols"
+
+# The upgrade tests copy, hash, and pack the debug executable many times. Its
+# size and unoptimised hashing took them nine minutes on Linux arm64, so keep
+# dependencies' debug info out and optimise what does that work.
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zlib-rs]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
