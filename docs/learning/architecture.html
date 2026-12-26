@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsdai | What else changes when I edit one figure?</title>
+<style>
+:root{--ink:#172737;--sub:#45596b;--rule:#bfccd2;--paper:#fdfefd;--wash:#f0f4f5;--accent:#245190;--soft:#e5eefb;--deep:#102b3a;--gold:#ffe194;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--paper);scroll-padding-top:1.5rem;scrollbar-color:var(--accent) var(--wash)}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure,ul,ol,dl,dd,fieldset{margin:0}
+body{line-height:1.65;font-size:clamp(1rem,.96rem + .22vw,1.14rem);overflow-wrap:anywhere}
+a,summary{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+summary{font-size:.92rem;font-weight:650;cursor:pointer;padding-block:.55rem}
+summary:hover{text-decoration:underline}
+a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+::selection{background:var(--gold);color:var(--ink)}
+button,code,kbd,samp,pre,select,input,table,svg,text,output{font:inherit;font-variant-numeric:inherit}
+button,select,input{accent-color:var(--accent);caret-color:var(--accent)}
+code,kbd,samp{font-weight:600;font-size:.95em}
+b,strong{font-weight:690}
+h1,h2,h3{line-height:1.15;font-weight:720;text-wrap:balance}
+h1{font-size:clamp(2.18rem,5.2vw,4.4rem);max-width:22ch;letter-spacing:-.033em;margin:.31em 0 .38em}
+h2{font-size:clamp(1.68rem,3.2vw,2.52rem);letter-spacing:-.029em;max-width:29ch}
+h3{font-size:1.27em;letter-spacing:-.016em;margin:2rem 0 .6rem}
+p{max-width:68ch;text-wrap:pretty}
+p+p,ul+p,ol+p,p+ul,p+ol,details+p{margin-top:.94em}
+.frame{max-width:1140px;margin:auto;padding:0 clamp(1.125rem,4.7vw,3.75rem)}
+.mast{display:flex;align-items:baseline;gap:1rem;justify-content:space-between;border-block-end:2px solid var(--ink);font-size:.92rem;padding:1.1rem 0 .89rem}
+.mast b{color:var(--accent);font-weight:750;letter-spacing:-.012em}
+header{padding:clamp(1.6rem,4.5vw,4rem) 0 2.1rem}
+.mast b{display:flex;gap:.65rem;align-items:center}.mast b svg{width:1.65rem;height:1.65rem}.lead{font-size:clamp(1.14rem,1rem + .7vw,1.47rem);line-height:1.45;max-width:63ch}
+.opening{display:grid;grid-template-columns:1.18fr 1fr;align-items:center;gap:clamp(1.6rem,4vw,3.8rem)}
+.opening h1{font-size:clamp(2.1rem,4.3vw,3.65rem);margin-top:0}
+.opening .lead{font-size:clamp(1.11rem,.97rem + .5vw,1.34rem)}
+.opening figure{margin:0;min-width:0;justify-self:stretch}
+.opening figure>svg{width:100%;height:auto;max-height:320px;display:block;background:var(--soft)}
+.opening figcaption{font-size:.89rem;line-height:1.48}
+@media(max-width:780px){.opening{display:block}.opening figure{max-width:480px;margin:1.4rem auto 0}.opening h1{font-size:clamp(2.1rem,6.1vw,2.8rem)}}
+.edition{display:flex;flex-wrap:wrap;gap:.24rem .8rem;align-items:baseline;margin-top:1.65rem;font-size:.88rem;color:var(--sub);line-height:1.5}
+.edition time{font-weight:670}
+.scope{margin-top:.27rem;line-height:1.58;color:var(--sub);font-size:.89rem;max-width:96ch}
+.layout{display:grid;grid-template-columns:minmax(11.3rem,1fr) minmax(0,3.72fr);align-items:start;gap:clamp(1.75rem,4vw,4rem);padding-bottom:2.5rem}
+nav{position:sticky;top:1.3rem;border-top:1px solid var(--rule);padding-top:.85rem;line-height:1.35;font-size:.94rem}
+nav strong{font-size:1.02rem}
+nav ol{list-style:none;padding:0;margin-top:.47rem}
+nav a{display:block;padding:.5rem 0;text-decoration:none;color:var(--sub)}
+nav a:hover,nav a[aria-current]{color:var(--accent);text-decoration:underline;text-decoration-thickness:2px}
+nav a[aria-current]{font-weight:680}
+article{min-width:0}
+section{border-top:1px solid var(--rule);padding:clamp(2rem,4vw,3.6rem) 0}
+section:first-child{padding-top:.7rem}
+section>h2{margin-bottom:1.06rem}
+section>ol,section>ul{padding-inline-start:1.35em;max-width:68ch}
+section>ol li,section>ul li{margin-block:.42em;padding-left:.25em}
+li::marker{color:var(--accent);font-weight:650}
+figure{margin:1.5rem 0}
+figcaption{font-size:.91rem;line-height:1.52;margin-top:.65rem;max-width:78ch;color:var(--sub)}
+.flow{background:var(--wash);padding:1.12rem clamp(.85rem,2.9vw,1.65rem)}
+.flow ol{list-style:none;padding:0}
+.flow li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr);gap:0 1.3rem;align-items:center;font-size:.94rem;line-height:1.48}
+.flow li>strong{padding:.6rem .65rem;background:var(--paper);border:1px solid var(--accent);color:var(--accent);text-align:center}
+.flow .via{display:flex;align-items:center;gap:.65rem;font-size:.82rem;color:var(--sub);grid-column:1/-1;padding:.06rem 0 .17rem calc(17.54% - .46rem);font-weight:590}
+.via svg{flex:none;width:.92rem;height:2rem;color:var(--accent)}
+.matrix{width:100%;border-collapse:collapse;text-align:left;line-height:1.45;font-size:.95rem}
+.matrix td,.matrix th{vertical-align:top;padding:.72rem .67rem;border-bottom:1px solid var(--rule)}
+.matrix th[scope=col]{border-top:2px solid var(--accent);background:var(--soft);color:var(--accent)}
+.matrix th[scope=row]{font-weight:670}
+.matrix .emph{background:var(--wash)}
+.answer{margin:1.4rem 0;background:var(--soft);padding:.45rem 1.24rem .55rem}
+.answer summary{font-size:1em}
+.answer p{padding:.35rem 0 .64rem;font-size:.97em}
+.sources{margin-top:1.5rem;border-top:1px dashed var(--rule)}
+.sources summary{font-size:.89rem;font-weight:590}
+.sources ul{list-style:none;padding:0 0 .4rem}
+.sources li{line-height:1.48;font-size:.91rem;padding:.4rem 0;color:var(--sub)}
+.sources a{display:block;font-weight:640}
+.lab{margin-top:1.6rem;background:var(--wash);padding:clamp(1rem,2.8vw,1.6rem);border-top:3px solid var(--accent)}
+.lab h3{margin:0 0 .8rem;font-size:1.14em}
+.lab p{line-height:1.54}
+.controls{display:flex;flex-wrap:wrap;gap:.55rem .45rem;margin:1.05rem 0}
+button,select{border:1px solid var(--sub);background:var(--paper);color:var(--ink);padding:.64rem .83rem;font-size:.94rem;font-weight:620;cursor:pointer;min-height:44px;line-height:1.35;border-radius:5px;max-width:100%}
+button:hover:not(:disabled),select:hover{color:var(--accent);background:var(--soft);border-color:var(--accent)}
+button[aria-pressed=true],button[aria-pressed=true]:hover:not(:disabled){background:var(--accent);color:white;border-color:var(--accent)}
+button[aria-pressed=true]::before{content:"";display:inline-block;border:1px solid currentColor;width:.48em;height:.48em;vertical-align:.07em;margin-right:.49em;border-radius:50%;background:currentColor}
+button:disabled{opacity:.58;cursor:default}
+.readout{background:var(--paper);padding:1.06rem 1.12rem}
+.readout dl{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:.6rem;margin-bottom:.88rem;padding-bottom:.95rem;border-bottom:1px solid var(--rule)}
+dt{font-weight:540;color:var(--sub);font-size:.86rem}
+dd{font-weight:710;color:var(--accent);line-height:1.3;font-size:1.06em;margin-top:.18rem}
+.readout p{font-size:.98rem}
+.readout p+p{margin-top:.5rem}
+.jsOnly{display:none}
+html.ready .jsOnly{display:block}
+.facts{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,2.8fr);border-top:2px solid var(--accent);margin:1.35rem 0}
+.facts dt,.facts dd{font-size:.95rem;margin:0;padding:.78rem .5rem;color:var(--ink);border-bottom:1px solid var(--rule);line-height:1.52}
+.facts dt{font-weight:670;color:var(--accent)}
+.facts dd{font-weight:400}
+footer{border-top:2px solid var(--ink);padding:1.35rem 0 3.25rem;display:flex;gap:1rem;justify-content:space-between;color:var(--sub);font-size:.92rem}
+@media(max-width:880px){
+.layout{display:block}nav{position:static;padding-bottom:1.3rem}nav ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.2rem}section:first-child{padding-top:2rem}
+}
+@media(max-width:610px){
+.mast{font-size:.86rem}.mast span{text-align:right}nav{font-size:.9rem}nav a{padding:.62rem 0}
+.flow li{display:block;font-size:.94rem}.flow li>strong{display:block;text-align:left;padding:.5rem .65rem}.flow .via{padding-left:.9rem}.flow li>span:not(.via){display:block;margin:.42rem .23rem 0}
+.matrix,.matrix tbody,.matrix tr{display:block}
+.matrix thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+.matrix td,.matrix th[scope=row]{display:block;border:0;padding:.35rem .6rem}
+.matrix th[scope=row]{background:var(--soft);color:var(--accent);border-top:1px solid var(--accent);padding:.55rem .6rem}
+.matrix td::before{display:block;content:attr(data-k);font-weight:660;color:var(--sub);font-size:.83rem;margin-bottom:.11rem}
+.matrix tr{padding-bottom:.7rem}
+.readout dl{display:flex;flex-direction:column;gap:.55rem}.readout dl div{display:flex;justify-content:space-between;gap:.8rem}.readout dd{margin:0;text-align:right;font-size:1rem}
+.facts{display:block}.facts dt{border:0;padding-bottom:.1rem}.facts dd{padding-top:.1rem}
+}
+@media(max-width:365px){nav ol{grid-template-columns:auto}.mast{flex-wrap:wrap;gap:.18rem}.readout dl div{display:block}.readout dd{text-align:left}}
+@media print{.mast,section,footer{break-inside:auto}nav,.jsOnly,footer a{display:none!important}.layout{display:block}.frame{width:auto;padding:0}body{font-size:11pt}h1{font-size:26pt}h2{font-size:19pt}section{padding:1.6rem 0}h1,h2,h3,summary{break-after:avoid}tr,.answer,.flow li,.readout{break-inside:avoid}header{padding:1.2rem 0}a{color:inherit}}
+</style></head>
+<body><div class="frame" id="top">
+<div class="mast"><b><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M6 3h10l6 6v16H6z M16 3v6h6 M10 14h8 M10 18h3 M16 18h2 M10 21h3" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>dsdai</b><span>Architecture lesson</span></div>
+<header><div class="opening"><div><h1>What else changes when I edit one figure?</h1>
+<p class="lead">Raise cash by 100,000 in a DART document. The archive can pass its structural checks while a subtotal is now wrong. Follow the same edit from a grid coordinate to nine XML bytes and two arithmetic checks.</p></div><figure><svg viewBox="0 0 440 266" role="img" aria-label="After the edit cash of 1,100,000 and receivables of 500,000 exceed the unchanged subtotal by 100,000."><text x="22" y="31" style="font-size:17px;font-weight:730" text-anchor="start" fill="var(--accent)">Table 3</text><text x="420" y="31" style="font-size:16px;font-weight:650" text-anchor="end" fill="var(--accent)">Current period</text><rect x="18" y="47" width="404" height="40" rx="3" fill="#fff" stroke="none" stroke-width="1.4"/><text x="36" y="74" style="font-size:17px;font-weight:650" text-anchor="start" fill="var(--ink)">Subtotal</text><text x="405" y="74" style="font-size:18px;font-weight:700" text-anchor="end" fill="var(--ink)">1,500,000</text><rect x="18" y="89" width="404" height="40" rx="3" fill="var(--accent)" stroke="none" stroke-width="1.4"/><text x="53" y="116" style="font-size:17px;font-weight:650" text-anchor="start" fill="#fff">Cash</text><text x="405" y="116" style="font-size:18px;font-weight:700" text-anchor="end" fill="#fff">1,100,000</text><rect x="18" y="131" width="404" height="40" rx="3" fill="#fff" stroke="none" stroke-width="1.4"/><text x="53" y="158" style="font-size:17px;font-weight:650" text-anchor="start" fill="var(--ink)">Receivables</text><text x="405" y="158" style="font-size:18px;font-weight:700" text-anchor="end" fill="var(--ink)">500,000</text><rect x="18" y="173" width="404" height="40" rx="3" fill="#fff" stroke="none" stroke-width="1.4"/><text x="36" y="200" style="font-size:17px;font-weight:650" text-anchor="start" fill="var(--ink)">Total</text><text x="405" y="200" style="font-size:18px;font-weight:700" text-anchor="end" fill="var(--ink)">1,500,000</text><text x="22" y="244" style="font-size:16px;font-weight:580" text-anchor="start" fill="var(--ink)">Subtotal minus its two parts</text><text x="409" y="244" style="font-size:20px;font-weight:730" text-anchor="end" fill="var(--accent)">−100,000</text></svg><figcaption>The two bottom-line figures still agree with each other. Which check actually catches the edit?</figcaption></figure></div>
+<div class="edition"><time datetime="2026-12-25">2026-12-25</time><a href="https://github.com/cpaikr/dsdai/commit/c74c5adc370c04985740ff4f5be0932f3592b906">c74c5adc370c04985740ff4f5be0932f3592b906</a></div>
+<p class="scope">The dsd command, its Rust library and the bundled synthetic sample. Layout and submission in DART Editor are outside this lesson. This snapshot excludes later changes.</p></header>
+<main class="layout"><nav aria-label="Chapters"><strong>In this lesson</strong><ol><li><a href="#map">One file, two views</a></li><li><a href="#grid">From grid to owner</a></li><li><a href="#bytes">A nine-byte edit</a></li><li><a href="#foot">Rechecking totals</a></li></ol></nav>
+<article><section id="map"><h2>How can the editor find a number without rebuilding the file?</h2>
+<p>A DSD file is an archive. Reading its XML into a fresh model would make the table easy to navigate, but writing that model back could change the spelling of unrelated markup. The Rust library keeps both the original bytes and a map into them. It can navigate by meaning and still cut at byte boundaries.</p><figure><div class="flow"><ol><li><strong>Person or dart-dsd skill</strong><span>Select a table, row, column and new text. The skill chooses operations and interprets their results.</span><span class="via"><svg viewBox="0 0 16 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M8 1v32M2 26l6 7 6-7"/></svg>A command such as set-cell</span></li><li><strong>dsd executable</strong><span>clap parses options. The CLI opens the input, calls the library and formats a result. Release notices are a separate CLI concern.</span><span class="via"><svg viewBox="0 0 16 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M8 1v32M2 26l6 7 6-7"/></svg>Archive members and a requested edit</span></li><li><strong>dsd library</strong><span>Index the XML, resolve the cell and construct replacement bytes. Check the proposed document against the source.</span><span class="via"><svg viewBox="0 0 16 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M8 1v32M2 26l6 7 6-7"/></svg>New contents.xml and old member records</span></li><li><strong>Local file</strong><span>Write a new archive and read it back. The JSON response names the output and describes the change.</span><span class="via"><svg viewBox="0 0 16 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M8 1v32M2 26l6 7 6-7"/></svg>Saved file, ready for a separate command</span></li><li><strong>Review</strong><span>Read the output again for a diff, compare it to another draft or test arithmetic with foot. An optional workbook renders formulas for review.</span></li></ol></div><figcaption>The table index lives for the operation. Another invocation reconstructs it from the saved file. No database holds a shadow copy of the figures.</figcaption></figure><p>An <code>Archive</code> preserves each <code>Member</code> in order. A member has a decoded name for lookup, <code>raw_name</code> for writing, compressed <code>payload</code> and unpacked <code>data</code>. The name decoder honors the UTF-8 flag and tries CP949 for unflagged non-ASCII names before a CP437 fallback. Keeping both forms costs memory and lets a later edit reuse the exact name bytes.</p>
+<details class="sources"><summary>Check the source on GitHub</summary><ul><li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/ARCHITECTURE.md#L48-L55">ARCHITECTURE.md, lines 48-55</a>Separate the agent skill, executable and format implementation.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/Cargo.toml#L13-L25">Cargo.toml, lines 13-25</a>Find clap, encoding, compression, JSON and workbook dependencies.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/src/main.rs#L78-L100">crates/dsd-cli/src/main.rs, lines 78-100</a>Observe where optional release notices join successful commands.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/src/commands.rs#L62-L73">crates/dsd-cli/src/commands.rs, lines 62-73</a>Follow the command dispatch into set_cell.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/src/commands.rs#L183-L191">crates/dsd-cli/src/commands.rs, lines 183-191</a>The CLI returns the change list and write result.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/archive.rs#L54-L96">crates/dsd/src/archive.rs, lines 54-96</a>Inspect the members and their two forms of data.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/archive.rs#L158-L169">crates/dsd/src/archive.rs, lines 158-169</a>Check the name decoding order.</li>
+</ul></details></section>
+<section id="grid"><h2>Why can I read a coordinate that I cannot write?</h2>
+<p>Table numbers and cell addresses start at one. In <code>T3 R4C2</code>, the table’s <code>grid[3][1]</code> contains an index into <code>cells</code>. That <code>Cell</code> holds an origin, spans and a <code>NodeId</code>. The owner here starts at R4C2. The edit can proceed.</p><p>Table 4 exposes the reason for that indirection. In a merged header, several grid positions name the same XML element. A lookup can tell a reader which label covers any of them. Writing through a covered coordinate would silently change the label at another address.</p><figure><svg viewBox="0 0 440 171" role="img" aria-label="The first two rows of Table 4 have six positions and four cell owners. The header at R1C2 extends across C3. R1C1 extends down into the second row."><text x="85" y="30" style="font-size:17px;font-weight:680" text-anchor="middle" fill="var(--accent)">C1</text><text x="222" y="30" style="font-size:17px;font-weight:680" text-anchor="middle" fill="var(--accent)">C2</text><text x="357" y="30" style="font-size:17px;font-weight:680" text-anchor="middle" fill="var(--accent)">C3</text><rect x="21" y="45" width="128" height="105" rx="3" fill="#fff" stroke="var(--accent)" stroke-width="1.4"/><rect x="155" y="45" width="266" height="49" rx="3" fill="var(--soft)" stroke="var(--accent)" stroke-width="1.4"/><rect x="155" y="101" width="130" height="49" rx="3" fill="#fff" stroke="var(--accent)" stroke-width="1.4"/><rect x="291" y="101" width="130" height="49" rx="3" fill="#fff" stroke="var(--accent)" stroke-width="1.4"/><text x="85" y="84" style="font-size:19px;font-weight:720" text-anchor="middle" fill="var(--accent)">R1C1</text><text x="85" y="114" style="font-size:16px;font-weight:570" text-anchor="middle" fill="var(--sub)">Two rows</text><text x="221" y="76" style="font-size:19px;font-weight:720" text-anchor="middle" fill="var(--accent)">R1C2</text><path d="M350 70h-79l7-6m-7 6 7 6" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" /><text x="387" y="76" style="font-size:16px;font-weight:620" text-anchor="middle" fill="var(--sub)">C3</text><text x="220" y="132" style="font-size:17px;font-weight:620" text-anchor="middle" fill="var(--ink)">R2C2</text><text x="356" y="132" style="font-size:17px;font-weight:620" text-anchor="middle" fill="var(--ink)">R2C3</text></svg><figcaption>An index can occupy several grid slots. For this header, R1C2 owns both C2 and C3.</figcaption></figure><div class="lab jsOnly" data-cases="[[&quot;Covered column&quot;, [&quot;T4&quot;, &quot;R1C3&quot;, &quot;R1C2&quot;], &quot;Refused · edit_refused&quot;, &quot;A read can follow the span to C2. The write requires you to address that owner explicitly.&quot;], [&quot;Anchor&quot;, [&quot;T4&quot;, &quot;R1C2&quot;, &quot;R1C2&quot;], &quot;Accepted&quot;, &quot;This is the start of the same header. The editor can replace its text and retain the span.&quot;], [&quot;Covered row&quot;, [&quot;T4&quot;, &quot;R2C1&quot;, &quot;R1C1&quot;], &quot;Refused · edit_refused&quot;, &quot;The vertical span follows the same rule. There is no independent text in R2C1.&quot;], [&quot;Beyond the grid&quot;, [&quot;T4&quot;, &quot;R1C4&quot;, &quot;None&quot;], &quot;Invalid · invalid_argument&quot;, &quot;There are only three columns. The grid lookup fails before any span check.&quot;], [&quot;Mixed text&quot;, [&quot;T2&quot;, &quot;R1C2&quot;, &quot;R1C2&quot;], &quot;Refused · edit_refused&quot;, &quot;The target has more structure than one plain text leaf. Flattening it would require an explicit choice.&quot;], [&quot;Date field&quot;, [&quot;T1&quot;, &quot;R1C1&quot;, &quot;R1C1&quot;], &quot;Refused · edit_refused&quot;, &quot;A TU field already carries a machine date. A display-only edit would leave the stored date behind.&quot;]]" data-start="0"><h3>Try a write address</h3><p>Each request writes the single letter X to a fresh copy of the public sample, with no extra options.</p><div class="controls" role="group" aria-label="Try a write address"><button type="button" aria-pressed="false">Covered column</button><button type="button" aria-pressed="false">Anchor</button><button type="button" aria-pressed="false">Covered row</button><button type="button" aria-pressed="false">Beyond the grid</button><button type="button" aria-pressed="false">Mixed text</button><button type="button" aria-pressed="false">Date field</button></div><div class="readout" aria-live="polite" aria-atomic="true"><dl style="--cols:3"><div><dt>Table</dt><dd></dd></div><div><dt>Request</dt><dd></dd></div><div><dt>Owner</dt><dd></dd></div></dl><p><strong></strong></p><p></p></div></div><p>The grid makes repeated lookups cheap. Its memory grows with the rectangular area even when one cell covers most of it. The builder declines to map tables larger than 1,048,576 positions and records a problem instead. A target with mixed paragraphs or a date stored in two forms has additional checks even at its origin.</p>
+<details class="sources"><summary>Check the source on GitHub</summary><ul><li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/doc.rs#L80-L126">crates/dsd/src/doc.rs, lines 80-126</a>Follow the grid index into a Cell and on to the document tree.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/doc.rs#L196-L216">crates/dsd/src/doc.rs, lines 196-216</a>Observe the conversion from user coordinates and the grid limit.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/doc.rs#L254-L290">crates/dsd/src/doc.rs, lines 254-290</a>See how one index fills multiple slots.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/edit.rs#L122-L167">crates/dsd/src/edit.rs, lines 122-167</a>Inspect the origin, unit field and text leaf checks.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/tests/cli.rs#L354-L364">crates/dsd-cli/tests/cli.rs, lines 354-364</a>The read command reports a covering cell.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/tests/cli.rs#L471-L478">crates/dsd-cli/tests/cli.rs, lines 471-478</a>Two addresses on the same header have different write outcomes.</li>
+</ul></details></section>
+<section id="bytes"><h2>What remains exactly the same?</h2>
+<p>In the public sample, the original <code>contents.xml</code> has 6,269 bytes. The tree stores <code>open_end</code> and <code>close_start</code> on each node. For the cash cell they locate the half-open interval <code>[4075, 4084)</code>. These are zero-based byte offsets. Counting characters would be wrong after multibyte Korean text.</p><figure><table class="matrix"><thead><tr><th scope="col">Source interval</th><th scope="col">Operation</th><th scope="col">Result</th></tr></thead><tbody><tr><th scope="row">0 to 4075</th><td data-k="Operation">Copy 4,075 bytes.</td><td data-k="Result">The original opening tag and everything before it stay intact.</td></tr><tr class="emph"><th scope="row">4075 to 4084</th><td data-k="Operation">Replace 1,000,000 with 1,100,000.</td><td data-k="Result">Nine bytes are supplied. Only one digit differs.</td></tr><tr><th scope="row">4084 to 6269</th><td data-k="Operation">Copy the remaining 2,185 bytes.</td><td data-k="Result">The closing tag and every later figure stay as they were.</td></tr></tbody></table><figcaption>Each interval excludes its right endpoint. These offsets apply only to this fixture revision.</figcaption></figure><p>A <code>Splice</code> pairs two offsets with a vector of replacement bytes. The library escapes the new text, sorts the splices by start, rejects overlap and copies the untouched gaps in order. This still builds a new buffer. A longer replacement changes later output positions without changing how the original offsets are read.</p><p>Before writing, the library counts issues by severity, code and message with line numbers normalized. Each old issue cancels one matching issue in the candidate. A new error blocks the write. This also catches bare line feeds added to a file that used CRLF throughout. Existing issues can survive, so success alone does not establish a clean document.</p><p>The archive writer compresses a changed deflated member again and recalculates its CRC. Both other members of this sample kept their exact compressed payloads in the trial. Headers and offsets are rebuilt, and the writer clears the data descriptor flag. It syncs a temporary file, renames it and reopens the result to verify each replacement. A read-back error can therefore arrive after a file already exists.</p>
+<details class="sources"><summary>Check the source on GitHub</summary><ul><li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/xml.rs#L78-L95">crates/dsd/src/xml.rs, lines 78-95</a>Find the four byte boundaries of a node.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/edit.rs#L37-L60">crates/dsd/src/edit.rs, lines 37-60</a>Read the escape and splice algorithm.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/edit.rs#L168-L199">crates/dsd/src/edit.rs, lines 168-199</a>A normal leaf edit uses the two inner offsets. Empty elements take another path.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/edit.rs#L850-L914">crates/dsd/src/edit.rs, lines 850-914</a>Trace issue multiplicity, new errors and read-back verification.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/check.rs#L536-L548">crates/dsd/src/check.rs, lines 536-548</a>Check the precise line-ending condition.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/archive.rs#L402-L436">crates/dsd/src/archive.rs, lines 402-436</a>Compare the payload branches and the raw header fields.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/archive.rs#L498-L521">crates/dsd/src/archive.rs, lines 498-521</a>The temporary file is synced before rename.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/tests/cli.rs#L385-L405">crates/dsd-cli/tests/cli.rs, lines 385-405</a>Reproduce the public edit and the wrapper-preservation test.</li>
+</ul></details></section>
+<section id="foot"><h2>Why does fixing the subtotal break the next check?</h2>
+<p>The edited file passes the structural guard. A <code>diff</code> against the source reports one changed block. For a different draft where whole tables moved, <code>compare</code> also looks for matching content among unmatched tables. Neither operation calculates what the subtotal ought to be.</p><p>Run <code>foot</code> on each saved file. It proposes relationships, applies any reviewed checks and evaluates them. A <code>Check</code> specifies a target cell and signed terms. For <code>v:T3.R3.C2</code>, one positive term spans rows 4 and 5 in column 2. The difference is the displayed subtotal minus their sum. A second check compares row 6 to row 3.</p><figure><table class="matrix"><thead><tr><th scope="col">File state</th><th scope="col">R3 − (R4 + R5)</th><th scope="col">R6 − R3</th></tr></thead><tbody><tr><th scope="row">Original</th><td data-k="R3 − (R4 + R5)">0</td><td data-k="R6 − R3">0</td></tr><tr><th scope="row">Raise cash only</th><td data-k="R3 − (R4 + R5)">−100,000</td><td data-k="R6 − R3">0</td></tr><tr class="emph"><th scope="row">Also raise the subtotal</th><td data-k="R3 − (R4 + R5)">0</td><td data-k="R6 − R3">−100,000</td></tr><tr><th scope="row">Also raise the total</th><td data-k="R3 − (R4 + R5)">0</td><td data-k="R6 − R3">0</td></tr></tbody></table><figcaption>Both checks have zero tolerance in this example. Changing one amount exposes a dependency one level at a time.</figcaption></figure><div class="lab jsOnly" data-cases="[[&quot;Original&quot;, [&quot;1,000,000&quot;, &quot;1,500,000&quot;, &quot;1,500,000&quot;], &quot;Both checks pass&quot;, &quot;The two detail rows add up to the subtotal and the total repeats it.&quot;], [&quot;Change cash&quot;, [&quot;1,100,000&quot;, &quot;1,500,000&quot;, &quot;1,500,000&quot;], &quot;Subtotal fails by −100,000&quot;, &quot;The total still agrees with the old subtotal. The diff reports one change.&quot;], [&quot;Fix subtotal&quot;, [&quot;1,100,000&quot;, &quot;1,600,000&quot;, &quot;1,500,000&quot;], &quot;Total fails by −100,000&quot;, &quot;The detail now agrees with its parent. The next relationship exposes the stale total. The diff reports two changes.&quot;], [&quot;Fix total&quot;, [&quot;1,100,000&quot;, &quot;1,600,000&quot;, &quot;1,600,000&quot;], &quot;Both checks pass&quot;, &quot;The diff now reports three changes. Passing these two checks says nothing about relationships outside their coverage.&quot;]]" data-start="1"><h3>Follow the dependency</h3><p>Select a saved file. Receivables stay at 500,000. Compare the two results before revealing the next edit.</p><div class="controls" role="group" aria-label="Follow the dependency"><button type="button" aria-pressed="false">Original</button><button type="button" aria-pressed="false">Change cash</button><button type="button" aria-pressed="false">Fix subtotal</button><button type="button" aria-pressed="false">Fix total</button></div><div class="readout" aria-live="polite" aria-atomic="true"><dl style="--cols:3"><div><dt>Cash</dt><dd></dd></div><div><dt>Subtotal</dt><dd></dd></div><div><dt>Total</dt><dd></dd></div></dl><p><strong></strong></p><p></p></div></div><details class="answer"><summary>What if a proposed check points at a blank target?</summary><p>The evaluator cannot read a number there and leaves the status at <code>NeedsJudgment</code> with a reason. Treating the blank as zero would invent evidence. An optional footing workbook translates the checks into Excel formulas using the same cell owners.</p></details><p><strong>Verification.</strong> The pinned Rust build passed 150 library tests and 95 CLI tests. The six address choices, byte offsets, payload comparisons and four footing states were checked against the bundled public sample with release checks off. No private filing, local DART schema or live editor was used.</p>
+<details class="sources"><summary>Check the source on GitHub</summary><ul><li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/diff.rs#L146-L164">crates/dsd/src/diff.rs, lines 146-164</a>Follow the alignment of edited blocks.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/compare.rs#L1014-L1059">crates/dsd/src/compare.rs, lines 1014-1059</a>Moved tables get a bounded second matching pass.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/foot.rs#L191-L240">crates/dsd/src/foot.rs, lines 191-240</a>Read the target, signed terms and output fields.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/foot.rs#L385-L395">crates/dsd/src/foot.rs, lines 385-395</a>Separate proposal generation from evaluation.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/foot.rs#L478-L524">crates/dsd/src/foot.rs, lines 478-524</a>Inspect the default judgment state, rounding and tolerance.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/foot.rs#L569-L588">crates/dsd/src/foot.rs, lines 569-588</a>A missing target stops computation.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd/src/foot/render.rs#L158-L188">crates/dsd/src/foot/render.rs, lines 158-188</a>Map positions to the owners used in workbook formulas.</li>
+<li><a href="https://github.com/cpaikr/dsdai/blob/c74c5adc370c04985740ff4f5be0932f3592b906/crates/dsd-cli/tests/cli.rs#L2135-L2176">crates/dsd-cli/tests/cli.rs, lines 2135-2176</a>The worksheet test inspects the resulting formulas.</li>
+</ul></details></section></article></main>
+<footer><strong>dsdai</strong><a href="#top">Back to the beginning</a></footer>
+</div>
+<script>
+document.querySelectorAll('[data-cases]').forEach(box=>{
+  const data=JSON.parse(box.dataset.cases), out=box.querySelector('.readout'), btns=[...box.querySelectorAll('button')];
+  function pick(i){
+    const [label,vals,title,note]=data[i];
+    btns.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    out.querySelectorAll('dd').forEach((d,j)=>d.textContent=vals[j]);
+    out.querySelector('strong').textContent=title;
+    out.querySelector('p:last-child').textContent=note;
+  }
+  btns.forEach((b,j)=>b.addEventListener('click',()=>pick(j)));
+  pick(Number(box.dataset.start||0));
+});
+document.documentElement.classList.add('ready');
+const chapters=[...document.querySelectorAll('article section')],links=[...document.querySelectorAll('nav a')];
+function mark(){const current=chapters.filter(s=>s.getBoundingClientRect().top<innerHeight*.34).pop()||chapters[0];links.forEach(a=>a.hash==='#'+current.id?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))}
+mark();addEventListener('scroll',mark,{passive:true});addEventListener('resize',mark);
+</script></body></html>
